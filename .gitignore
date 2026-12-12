@@ -1,3 +1,5 @@
+
+# Remove cache
 __pycache__/
 *.py[cod]
 .venv/
@@ -5,7 +7,13 @@ venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# Remove local enviroment
 .vscode/
+**.lock
+
+# Development procession data
 test files/
 out/
 *.egg-info/
+
