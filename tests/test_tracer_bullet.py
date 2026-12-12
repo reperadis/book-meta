@@ -14,12 +14,12 @@ def test_pdf_to_book_json(pdf_path, tmp_path, fake_paddle, capsys):
     book = json.loads((out / "book.json").read_text(encoding="utf-8"))
     assert len(book["formulas"]) == 1
     f = book["formulas"][0]
-    assert f["id"] == "eq_0001"
-    assert f["latex"] == "E = mc^{2}"       # правила сняли $$ и \tag
+    assert set(f) == {"title", "page", "mathml", "number"}
+    assert f["title"] is None
+    assert f["page"] == 1
+    assert f["mathml"].startswith('<math xmlns="http://www.w3.org/1998/Math/MathML"')
+    assert "<msup>" in f["mathml"]            # правила сняли $$ и \tag, LaTeX стал MathML
     assert f["number"] == "1"
-    assert f["source"] == "image_model"
-    assert f["location"]["page"]["page_index"] == 0
-    assert f["prov"]["needs_review"] is False
     assert book["stats"]["formulas"] == 1
 
     ir = json.loads((out / "ir.json").read_text(encoding="utf-8"))
@@ -29,7 +29,7 @@ def test_pdf_to_book_json(pdf_path, tmp_path, fake_paddle, capsys):
     assert "mc" in ir["blocks"][1]["raw"]["text_layer"]
     assert "conserved" in ir["blocks"][2]["text"]
 
-    assert "E = mc^{2}" in capsys.readouterr().out
+    assert "<math" in capsys.readouterr().out
 
 
 def test_epub_and_djvu_are_stubs(tmp_path):

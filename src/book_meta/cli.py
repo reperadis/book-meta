@@ -54,11 +54,9 @@ def main(argv: list[str] | None = None) -> int:
     ir = write_ir_json(result.ir, config.out_dir)
 
     doc = result.doc
-    print(f"{doc.stats['formulas']} формул (блоков MATH: {doc.stats['math_blocks']}), "
-          f"на ревью: {doc.stats['needs_review']}")
+    print(f"{doc.stats['formulas']} формул (блоков MATH: {doc.stats['math_blocks']})")
     for f in doc.formulas:
-        flag = "  [needs_review]" if f.prov.needs_review else ""
-        num = f" ({f.number})" if f.number else ""
-        print(f"  стр. {f.location.page.page_index + 1}{num}: {(f.latex or '')[:80]}{flag}")
+        number = f" ({f.number})" if f.number else ""
+        print(f"  стр. {f.page}{number}: {f.mathml[:80]}")
     print(f"-> {book}\n-> {ir}")
     return 0

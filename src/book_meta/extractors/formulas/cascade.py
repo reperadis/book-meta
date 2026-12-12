@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from enum import StrEnum
 
 from book_meta.config import Config
 from book_meta.extractors.formulas.image_model import FormulaCandidate, recognize_formulas
@@ -15,13 +16,22 @@ from book_meta.extractors.formulas.ir_layout import IRLayout
 from book_meta.extractors.formulas.numbering import extract_tag_from_latex
 from book_meta.extractors.formulas.recognizers import get_recognizer
 from book_meta.ir import Block, BlockKind, BookIR
-from book_meta.models.formula import Formula, FormulaSource
+from book_meta.models.formula import Formula
 from book_meta.models.location import Rect
-from book_meta.models.provenance import Provenance
 from book_meta.readers.base import BookSource
+from book_meta.utils.mathml import latex_to_mathml
 from book_meta.utils.render import get_renderer
 
 log = logging.getLogger(__name__)
+
+
+class FormulaSource(StrEnum):
+    """Источник LaTeX для промежуточного кандидата; в итоговую `Formula` не входит."""
+
+    MATHML_NATIVE = "mathml_native"
+    TEX_ANNOTATION = "tex_annotation"
+    IMAGE_MODEL = "image_model"
+    MANUAL = "manual"
 
 
 @dataclass
@@ -66,21 +76,21 @@ def _bbox_key(page: int, r: Rect) -> tuple[int, float, float, float, float]:
     return page, round(r.x0, 6), round(r.y0, 6), round(r.x1, 6), round(r.y1, 6)
 
 
-def _to_formula(c: FormulaCandidate, block: Block, n: int, model_name: str) -> Formula:
-    """Превратить кандидата модели в доменную `Formula` с `Location` и `Provenance`."""
-    # \tag{..} модель обычно кладёт в LaTeX; правило strip_tag его вырезает, номер берём из сырого вывода.
-    # TODO: Уверен есть более красивый способ брать номер формулы, но нужно подумать
+def _to_formula(c: FormulaCandidate, block: Block) -> Formula:
+    """Превратить кандидата модели в итоговую `Formula` с MathML.
+
+    Номер берётся из ``\\tag{...}`` в сыром ответе модели: правило ``strip_tag``
+    уже удалило его из ``c.latex``. Название пока не извлекается — его определит
+    отдельный шаг по контексту вокруг формулы.
+    """
     _, tag = extract_tag_from_latex(c.raw_latex)
+    page_anchor = block.loc.page
+    if page_anchor is None or page_anchor.page_index is None:
+        raise ValueError("у формулы должна быть страница")
     return Formula(
-        id=f"eq_{n:04d}", kind="display",
-        latex=c.latex or None,
-        number=tag, number_raw=f"({tag})" if tag else None,
-        source=FormulaSource.IMAGE_MODEL,
-        location=block.loc.model_copy(update={"order": n}),
-        prov=Provenance(
-            extractor="formula.image_model", method="model", confidence=c.confidence,
-            version=model_name, needs_review=bool(c.issues),
-        ),
+        page=page_anchor.page_index + 1,
+        mathml=latex_to_mathml(c.latex),
+        number=tag,
     )
 
 
@@ -88,7 +98,7 @@ def extract(ir: BookIR, source: BookSource, config: Config) -> list[Formula]:
     """Извлечь все формулы книги: сначала дешёвые источники по блокам, затем один batch модели.
 
     Регионы берутся из IR, поэтому layout второй раз не запускается. Возвращает формулы в порядке
-    блоков; кандидаты с проблемами получают `needs_review` (architecture §3.3, §4).
+    блоков; проблемы распознавания пишутся в лог (architecture §3.3, §4).
     """
     math_blocks = [b for b in ir.blocks if b.kind == BlockKind.MATH]
     if not math_blocks:
@@ -124,8 +134,8 @@ def extract(ir: BookIR, source: BookSource, config: Config) -> list[Formula]:
     matched.sort(key=lambda bc: bc[0].idx)
 
     formulas = []
-    for n, (block, c) in enumerate(matched, 1):
+    for block, c in matched:
         if c.issues:
-            log.warning("стр. %d, eq_%04d: %s", c.page_index + 1, n, "; ".join(c.issues))
-        formulas.append(_to_formula(c, block, n, s.formula_model))
+            log.warning("стр. %d: %s", c.page_index + 1, "; ".join(c.issues))
+        formulas.append(_to_formula(c, block))
     return formulas

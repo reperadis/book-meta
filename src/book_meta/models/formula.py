@@ -1,35 +1,90 @@
-"""Модель распознанной формулы (architecture §3.1, §5.1)."""
-from enum import StrEnum
+"""Итоговое представление распознанной формулы в ``BookDocument``."""
 
-from pydantic import BaseModel
+from __future__ import annotations
 
-from book_meta.models.location import Location
-from book_meta.models.provenance import Provenance
+import re
+import xml.etree.ElementTree as ET
 
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-class FormulaSource(StrEnum):
-    """Откуда получен LaTeX; чем дешевле источник, тем выше доверие (architecture §3.3)."""
-    MATHML_NATIVE = "mathml_native"        # EPUB: <math>
-    TEX_ANNOTATION = "tex_annotation"      # <annotation encoding="application/x-tex">, alt="\frac..."
-    IMAGE_MODEL = "image_model"            # кроп → LaTeX через модель
-    MANUAL = "manual"
+# MathML всегда живёт в этом пространстве имён; корнем формулы должен быть <math>.
+MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML"
+_MATHML_ROOT = f"{{{MATHML_NAMESPACE}}}math"
+
+# Номер может быть числом ("2.3"), буквенным ("A.1") или смешанным ("1.2a").
+_NUMBER = re.compile(r"[0-9A-Za-zА-Яа-я]+(?:[.\-][0-9A-Za-zА-Яа-я]+)*")
+
 
 class Formula(BaseModel):
-    """Итог распознавания одного блока `MATH`.
+    """Объект формулы
 
-    Формула создаётся extractor-ом и ссылается на блок через `Location`, а не хранится внутри блока:
-    блок остаётся evidence (bbox, MathML, кроп), формула — субъективным результатом с `Provenance`.
+    Attributes:
+        title: Название формулы или теоремы, если его удалось определить.
+        page: Номер страницы книги, начиная с 1. У формулы всегда есть страница.
+        mathml: Формула в формате MathML (корневой элемент ``<math>``).
+        number: Номер формулы в книге, например ``"2.3"``; ``None`` для
+            ненумерованных формул.
     """
-    id: str                                # "eq_0001"
-    kind: str = "display"                  # "display" | "inline"
-    latex: str | None = None               # основной формат, без $$ и \tag
-    mathml: str | None = None
-    omml: str | None = None                # Microsoft Office Math, лениво
-    number: str | None = None              # "3.14" (нормализовано)
-    number_raw: str | None = None          # "(3.14)" как в книге
-    title: str | None = None               # «Теорема Пифагора», если нашли
-    context_before: str | None = None      # ≤200 симв. предшествующего текста (для title/ручной проверки)
-    image_path: str | None = None          # "formulas/eq_0001.png" — кроп-источник
-    source: FormulaSource
-    location: Location
-    prov: Provenance
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str | None = Field(
+        default=None, max_length=500, description="Название формулы или теоремы."
+    )
+    page: int = Field(
+        strict=True, ge=1, description="Номер страницы книги, начиная с 1."
+    )
+    mathml: str = Field(description="Формула в формате MathML.")
+    number: str | None = Field(
+        default=None, description="Номер формулы в книге, например '2.3'."
+    )
+
+    @field_validator("title")
+    @classmethod
+    def __check_title(cls, value: str | None) -> str | None:
+        """Проверить название: ``None`` допустим, пустая строка — нет."""
+        if value is None:
+            return None
+        if value == "":
+            raise ValueError("название формулы не может быть пустым")
+        return value
+
+    @field_validator("page")
+    @classmethod
+    def __check_page(cls, value: int) -> int:
+        """Проверить номер страницы: страницы нумеруются с 1."""
+        if value < 1:
+            raise ValueError("номер страницы должен быть не меньше 1")
+        return value
+
+    @field_validator("mathml")
+    @classmethod
+    def __check_mathml(cls, value: str) -> str:
+        """Проверить, что значение является XML-документом MathML с выражением."""
+        if not value:
+            raise ValueError("MathML не может быть пустым")
+        try:
+            root = ET.fromstring(value)
+        except ET.ParseError as exc:
+            raise ValueError(f"некорректный XML: {exc}") from exc
+        if root.tag != _MATHML_ROOT:
+            raise ValueError(
+                "корневой элемент должен быть <math> в пространстве имён "
+                f"{MATHML_NAMESPACE}"
+            )
+        if len(root) == 0:
+            raise ValueError("MathML не содержит выражения")
+        return value
+
+    @field_validator("number")
+    @classmethod
+    def __check_number(cls, value: str | None) -> str | None:
+        """Проверить и нормализовать номер формулы, убрав внешние скобки."""
+        if value is None:
+            return None
+        normalized = value.strip().strip("()")
+        if not _NUMBER.fullmatch(normalized):
+            raise ValueError(
+                "номер формулы должен состоять из цифр, букв, точек или дефисов"
+            )
+        return normalized

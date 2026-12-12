@@ -12,6 +12,7 @@ dependencies = [
     "pydantic>=2",
     "pillow",
     "pymupdf",
+    "latex2mathml>=3.81.1",
 ]
 
 [project.optional-dependencies]

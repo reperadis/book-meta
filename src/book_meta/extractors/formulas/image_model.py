@@ -1,7 +1,7 @@
 """Шаг 4 каскада формул: PDF -> регионы -> кропы -> модель -> LaTeX -> эвристики.
 
 Здесь только «модельная» часть. Остальное - TODO, делается в cascade.py / numbering.py:
-  * превращение `FormulaCandidate` в `Formula` (models/formula.py: Location, Provenance, id, source=IMAGE_MODEL);
+  * превращение `FormulaCandidate` в итоговую `Formula` (models/formula.py: page, MathML, number);
   * номер формулы: регионы `formula_number` (их отдаёт layout) + поиск спанов справа;
   * название и контекст формулы (titles.py);
   * MathML / TeX-аннотация и сверка с ними (шаги 1–2 каскада, EPUB);
