@@ -1,9 +1,26 @@
 """Итоговое представление распознанной формулы в ``BookDocument``."""
+<<<<<<< HEAD
 
 from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
+=======
+from __future__ import annotations
+
+import re
+import xml.etree.ElementTree as ET
+from typing import final
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+# MathML всегда живёт в этом пространстве имён; корнем формулы должен быть <math>.
+MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML"
+_MATHML_ROOT = f"{{{MATHML_NAMESPACE}}}math"
+
+# Номер может быть числом ("2.3"), буквенным ("A.1") или смешанным ("1.2a").
+_NUMBER = re.compile(r"[0-9A-Za-zА-Яа-я]+(?:[.\-][0-9A-Za-zА-Яа-я]+)*")
+>>>>>>> d32c236 (Simplify final Formula to title, page, MathML and number)
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -14,10 +31,21 @@ _MATHML_ROOT = f"{{{MATHML_NAMESPACE}}}math"
 # Номер может быть числом ("2.3"), буквенным ("A.1") или смешанным ("1.2a").
 _NUMBER = re.compile(r"[0-9A-Za-zА-Яа-я]+(?:[.\-][0-9A-Za-zА-Яа-я]+)*")
 
+<<<<<<< HEAD
 
 class Formula(BaseModel):
     """Объект формулы
 
+=======
+@final
+class Formula(BaseModel):
+    """Конечная формула книги — только итоговые данные, без служебных полей.
+
+    Каждое поле проверяется собственным методом ``__check_*``, привязанным к полю
+    через ``@field_validator``. Так синтаксис формулы и допустимые значения
+    проверяются при создании объекта, а не где-то в глубине конвейера.
+
+>>>>>>> d32c236 (Simplify final Formula to title, page, MathML and number)
     Attributes:
         title: Название формулы или теоремы, если его удалось определить.
         page: Номер страницы книги, начиная с 1. У формулы всегда есть страница.
@@ -28,6 +56,7 @@ class Formula(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
+<<<<<<< HEAD
     title: str | None = Field(
         default=None, max_length=500, description="Название формулы или теоремы."
     )
@@ -38,6 +67,12 @@ class Formula(BaseModel):
     number: str | None = Field(
         default=None, description="Номер формулы в книге, например '2.3'."
     )
+=======
+    title: str | None = Field(default=None, max_length=500, description="Название формулы или теоремы.")
+    page: int = Field(strict=True, ge=1, description="Номер страницы книги, начиная с 1.")
+    mathml: str = Field(description="Формула в формате MathML.")
+    number: str | None = Field(default=None, description="Номер формулы в книге, например '2.3'.")
+>>>>>>> d32c236 (Simplify final Formula to title, page, MathML and number)
 
     @field_validator("title")
     @classmethod
@@ -45,7 +80,11 @@ class Formula(BaseModel):
         """Проверить название: ``None`` допустим, пустая строка — нет."""
         if value is None:
             return None
+<<<<<<< HEAD
         if value == "":
+=======
+        if not value:
+>>>>>>> d32c236 (Simplify final Formula to title, page, MathML and number)
             raise ValueError("название формулы не может быть пустым")
         return value
 
