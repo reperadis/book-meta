@@ -1,7 +1,7 @@
 import pytest
 
-from book_meta.heuristics import PageContext, default_rules, latex_rule, region_rule
-from book_meta.heuristics.base import REGISTRY
+from book_meta.rules import LatexContext, PageContext, default_rules, latex_rule, region_rule
+from book_meta.rules.base import REGISTRY
 from book_meta.models.location import Rect
 from book_meta.readers.layout_base import Region, RegionKind
 
@@ -71,8 +71,6 @@ def test_broken_rule_does_not_kill_run_unless_strict():
         raise RuntimeError("boom")
 
     try:
-        from book_meta.heuristics import LatexContext
-
         latex, hits = default_rules(strict=False).apply_latex("x", LatexContext())
         assert latex == "x" and any(h.rule == "test_boom" and "boom" in h.detail for h in hits)
         with pytest.raises(RuntimeError):
