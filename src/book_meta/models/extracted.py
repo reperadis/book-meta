@@ -8,5 +8,10 @@ from book_meta.models.formula import Formula
 
 @dataclass
 class Extracted:
+    """Промежуточный контейнер стадии extract до сборки в `BookDocument` (architecture §4).
+
+    Сюда складываются доменные объекты от всех extractors; `assemble` только раскладывает их
+    по полям документа и не выполняет распознавание.
+    """
     formulas: list[Formula] = field(default_factory=list)
     # TODO: figures, tables, bibliography, references, toc

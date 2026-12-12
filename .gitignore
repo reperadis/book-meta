@@ -2,14 +2,14 @@
 # Remove cache
 __pycache__/
 *.py[cod]
-.venv/
-venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 
 # Remove local enviroment
 .vscode/
+.venv/
+venv/
 **.lock
 
 # Development procession data

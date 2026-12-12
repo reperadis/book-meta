@@ -31,6 +31,10 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class FormulaCandidate:
+    """Результат распознавания одного региона: LaTeX после правил, проверки, кроп и уверенность.
+
+    Ещё не доменная `Formula`: здесь нет `Location`/`Provenance` — их добавляет каскад.
+    """
     page_index: int
     bbox: Rect                       # нормированный bbox региона (без полей кропа)
     latex: str                       # после правил
@@ -44,11 +48,13 @@ class FormulaCandidate:
 
 @dataclass
 class ModelRun:
+    """Результат прохода по книге: формулы-кандидаты и сработавшие правила над регионами."""
     formulas: list[FormulaCandidate]
     region_hits: dict[int, list[RuleHit]]  # страница -> сработавшие правила над регионами (там же, что и кого убрали)
 
 
 def crop_png(img: Image.Image, rect: Rect, pad_px: int) -> tuple[bytes, tuple[int, int]] | None:
+    """Вырезать `rect` с полями `pad_px` и вернуть PNG-байты и размер; None — если кроп вырожденный."""
     w, h = img.size
     box = (
         max(0, int(rect.x0 * w) - pad_px), max(0, int(rect.y0 * h) - pad_px),
@@ -74,7 +80,11 @@ def recognize_formulas(
     pages: Iterable[int] | None = None,
     progress: Callable[[int, int], None] | None = None,
 ) -> ModelRun:
-    """Выключные формулы PDF -> LaTeX. `include_inline=True` отключает правило drop_inline_formulas."""
+    """Модельная ветка каскада: регионы формул -> кропы -> один batch распознавателя -> LaTeX.
+
+    `include_inline=True` отключает правило `drop_inline_formulas`. Layout-регионы фильтруются
+    правилами, LaTeX проходит через `apply_latex` и `check_latex`; результат — `ModelRun`.
+    """
     s = settings or PaddleSettings()
     if rules is None:
         rules = default_rules(disabled=["drop_inline_formulas"] if include_inline else [])

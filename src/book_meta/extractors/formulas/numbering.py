@@ -1,3 +1,4 @@
+"""Номера формул: вытащить `\\tag{...}` из вывода модели и отделить его от LaTeX."""
 import re
 from typing import Tuple, Optional
 

@@ -1,4 +1,4 @@
-"""Распознаватели «изображение формулы -> LaTeX» за общим интерфейсом (design §3.3).
+"""Распознаватели «изображение формулы -> LaTeX» за общим интерфейсом (architecture §3.3).
 
 Реализует `paddle` (PP-FormulaNet).
 """
@@ -14,6 +14,10 @@ NO_CONFIDENCE = math.nan  # если модель не отдаёт уверен
 
 
 class FormulaRecognizer(Protocol):
+    """Контракт recognition «изображение формулы -> LaTeX» (architecture §3.2–3.3).
+
+    Реализации взаимозаменяемы: каскад и `image_model` работают только через этот интерфейс.
+    """
     name: str
 
     def recognize(self, png: bytes) -> tuple[str, float]:
@@ -30,6 +34,7 @@ def recognize_many(recognizer: FormulaRecognizer, pngs: Sequence[bytes]) -> list
 
 
 def get_recognizer(name: str = "paddle", settings: PaddleSettings | None = None) -> FormulaRecognizer:
+    """Фабрика распознавателя по `Config.formula_recognizer`; тяжёлый импорт — ленивый."""
     if name == "paddle":
         from book_meta.extractors.formulas.recognizers.paddle import PaddleFormulaRecognizer  # noqa: PLC0415
 

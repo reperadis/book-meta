@@ -12,6 +12,7 @@ from book_meta.utils.render import PageRenderer
 
 def get_layout(name: str = "paddle", settings: PaddleSettings | None = None,
                renderer: PageRenderer | None = None) -> LayoutAdapter:
+    """Создать LayoutAdapter по имени (пока только "paddle"); тяжёлый импорт — ленивый."""
     if name == "paddle":
         from book_meta.readers.layout_paddle import PaddleLayout  # noqa: PLC0415
 
@@ -21,6 +22,11 @@ def get_layout(name: str = "paddle", settings: PaddleSettings | None = None,
 
 def open_book(path: Path | str, *, layout: LayoutAdapter | None = None,
               renderer: PageRenderer | None = None, pages: str | None = None) -> BookSource:
+    """Стадия `open`: определить формат и вернуть `BookSource` для PDF, EPUB или DjVu (architecture §4).
+
+    `layout`, `renderer` и `pages` можно передать снаружи, чтобы переиспользовать уже созданные
+    объекты и ограничить набор страниц; иначе источник создаст зависимости сам.
+    """
     fmt = detect_format(path)
     if fmt == "pdf":
         from book_meta.readers.pdf import PdfSource  # noqa: PLC0415

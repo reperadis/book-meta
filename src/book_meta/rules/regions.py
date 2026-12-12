@@ -13,11 +13,13 @@ MARGIN_OVERLAP = 0.5             # доля формулы внутри коло
 
 @region_rule("drop_low_confidence", order=10)
 def drop_low_confidence(regions: list[Region], ctx: PageContext) -> list[Region]:
+    """Убрать регионы формул, в которых layout-модель уверена меньше порога."""
     return [r for r in regions if not (r.kind == RegionKind.FORMULA and r.confidence < FORMULA_MIN_CONFIDENCE)]
 
 
 @region_rule("drop_degenerate", order=15)
 def drop_degenerate(regions: list[Region], ctx: PageContext) -> list[Region]:
+    """Убрать регионы формул с мусорной (почти нулевой) площадью."""
     return [r for r in regions if not (r.kind == RegionKind.FORMULA and r.bbox.w * r.bbox.h < MIN_AREA)]
 
 
@@ -36,6 +38,7 @@ def drop_inline_formulas(regions: list[Region], ctx: PageContext) -> list[Region
 
 @region_rule("drop_formulas_in_header_footer", order=30)
 def drop_formulas_in_header_footer(regions: list[Region], ctx: PageContext) -> list[Region]:
+    """Убрать формулы, попавшие в колонтитулы: это почти всегда шум layout-модели."""
     margins = [r.bbox for r in regions if r.kind in (RegionKind.PAGE_HEADER, RegionKind.PAGE_FOOTER)]
     return [
         r for r in regions

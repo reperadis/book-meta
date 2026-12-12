@@ -36,6 +36,7 @@ _KIND = {
 
 
 def _pymupdf():
+    """Импортировать PyMuPDF: новый пакет называется `pymupdf`, старый — `fitz`."""
     try:
         import pymupdf  # noqa: PLC0415
     except ImportError:
@@ -44,15 +45,26 @@ def _pymupdf():
 
 
 class PdfSource:
+    """`BookSource` для PDF: layout-регионы + текстовый слой -> `BookIR` (architecture §4.1).
+
+    Layout-модель выполняет detection, PyMuPDF — извлечение текста. Каждый регион становится блоком,
+    а `render` отдаёт его кроп extractor-ам.
+    """
     format = "pdf"
 
     def __init__(self, path: str | Path, *, layout: LayoutAdapter, renderer: PageRenderer, pages: str | None = None):
+        """`pages` — спецификация из CLI ('5-9', с единицы); None — вся книга."""
         self.path = Path(path)
         self.layout = layout
         self.renderer = renderer
         self.pages = pages  # спецификация '5-9', с единицы
 
     def read_ir(self) -> BookIR: # TODO: ИМХО название сильно confusing, но мне щас лень думать над better названием.
+        """Стадия read для PDF: регионы layout + текст внутри каждого -> блоки `BookIR`.
+
+        Layout вызывается один раз, регион сохраняется в `block.raw["region"]`; для `MATH` текст слоя
+        кладётся в `raw["text_layer"]`, чтобы каскад мог попробовать дешёвую ветку.
+        """
         pymupdf = _pymupdf()
         with pymupdf.open(str(self.path)) as doc:
             n_pages = len(doc)
@@ -67,6 +79,7 @@ class PdfSource:
             per_kind: Counter[BlockKind] = Counter()
 
             def add(kind: BlockKind, page_index: int, bbox: Rect | None, text: str | None, raw: dict) -> None:
+                """Добавить блок в IR: посчитать `order` для вида, зону, прогресс и индекс в списке."""
                 idx = len(blocks)
                 loc = Location(
                     order=per_kind[kind], block_idx=idx,
@@ -102,10 +115,12 @@ class PdfSource:
         )
 
     def render(self, page: int, bbox: Rect, dpi: int) -> Image.Image:
+        """Отрендерить страницу целиком и вырезать `bbox` — кроп для моделей распознавания."""
         img = self.renderer.render_page(self.path, page, dpi)
         w, h = img.size
         return img.crop((int(bbox.x0 * w), int(bbox.y0 * h), int(bbox.x1 * w), int(bbox.y1 * h)))
 
     def asset(self, ref: str) -> bytes:
+        """Ассет PDF (растровый рисунок, векторная группа) — пока не реализовано."""
         # TODO
         raise NotImplementedError("PDF: assets (растровые рисунки, векторные группы) - TODO")

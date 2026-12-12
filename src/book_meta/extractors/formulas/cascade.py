@@ -1,4 +1,4 @@
-"""Каскад формул: дешёвые источники -> проверка -> модель по картинке (design §3.3, formulas.md §2).
+"""Каскад формул: дешёвые источники -> проверка -> модель по картинке (architecture §3.3, formulas.md §2).
 
 В tracer bullet работает только последняя ветка (модель по картинке). Дешёвые ветки - заглушки: они
 видны в коде и всегда возвращают None, поэтому блок уходит в очередь модели. Модель вызывается
@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class RawFormula:
+    """LaTeX, полученный из дешёвого источника, ещё до превращения в доменную `Formula`."""
     latex: str
     source: FormulaSource
 
@@ -33,28 +34,40 @@ class RawFormula:
 # --- Проход 1: дешёвые источники, по одному блоку. Кандидат принимается только после latex_check. ---
 
 def from_tex_annotation(block: Block) -> RawFormula | None:
+    """Ветка 1 каскада: явная TeX-аннотация / `alt` / `data-tex` (EPUB).
+
+    Самый дешёвый и надёжный источник (architecture §3.3). None — если аннотации нет.
+    """
     # TODO: TeX-аннотация / alt / data-tex (EPUB). Заготовка: mathml_parser.extract_latex_from_mathml.
     return None
 
 
 def from_mathml(block: Block) -> RawFormula | None:
+    """Ветка 2 каскада: встроенный MathML -> LaTeX (через pandoc), затем `latex_check`."""
     # TODO: MathML -> LaTeX через pandoc, затем latex_check.
     return None
 
 
 def from_pdf_text_layer(block: Block) -> RawFormula | None:
+    """Ветка 3 каскада: восстановить LaTeX из текстового слоя PDF (`raw["text_layer"]`).
+
+    Работает только для born-digital страниц; затем результат проходит `latex_check`.
+    """
     # TODO: восстановить LaTeX из block.raw["text_layer"], затем latex_check.
     return None
 
 
+# Порядок веток = порядок дешевизны: не прошедшая проверку ветка уступает следующей (architecture §3.3).
 CHEAP_SOURCES = (from_tex_annotation, from_mathml, from_pdf_text_layer)
 
 
 def _bbox_key(page: int, r: Rect) -> tuple[int, float, float, float, float]:
+    """Ключ сопоставления кандидата модели с блоком `MATH`: страница + bbox (с округлением)."""
     return page, round(r.x0, 6), round(r.y0, 6), round(r.x1, 6), round(r.y1, 6)
 
 
 def _to_formula(c: FormulaCandidate, block: Block, n: int, model_name: str) -> Formula:
+    """Превратить кандидата модели в доменную `Formula` с `Location` и `Provenance`."""
     # \tag{..} модель обычно кладёт в LaTeX; правило strip_tag его вырезает, номер берём из сырого вывода.
     # TODO: Уверен есть более красивый способ брать номер формулы, но нужно подумать
     _, tag = extract_tag_from_latex(c.raw_latex)
@@ -72,6 +85,11 @@ def _to_formula(c: FormulaCandidate, block: Block, n: int, model_name: str) -> F
 
 
 def extract(ir: BookIR, source: BookSource, config: Config) -> list[Formula]:
+    """Извлечь все формулы книги: сначала дешёвые источники по блокам, затем один batch модели.
+
+    Регионы берутся из IR, поэтому layout второй раз не запускается. Возвращает формулы в порядке
+    блоков; кандидаты с проблемами получают `needs_review` (architecture §3.3, §4).
+    """
     math_blocks = [b for b in ir.blocks if b.kind == BlockKind.MATH]
     if not math_blocks:
         return []

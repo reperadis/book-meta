@@ -8,6 +8,7 @@ FORMATS = {".pdf": "pdf", ".epub": "epub", ".djvu": "djvu", ".djv": "djvu"}
 
 
 def detect_format(path: str | Path) -> str:
+    """Определить формат книги по расширению; вернуть "pdf" | "epub" | "djvu"."""
     # TODO: проверять magic bytes, а не только расширение.
     ext = Path(path).suffix.lower()
     if ext not in FORMATS:

@@ -13,6 +13,7 @@ from book_meta.utils.paddle_runtime import ModelDependencyError, PaddleSettings
 
 
 def _parser() -> argparse.ArgumentParser:
+    """Собрать парсер аргументов командной строки."""
     ap = argparse.ArgumentParser(prog="book-meta", description=__doc__)
     ap.add_argument("path", type=Path, help="PDF (EPUB и DjVu пока заглушки)")
     ap.add_argument("-o", "--out", type=Path, default=Path("out"))
@@ -27,6 +28,10 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Точка входа CLI: разобрать аргументы, прогнать pipeline и записать артефакты.
+
+    Возвращает код выхода (0 — успех, 2 — известная ошибка конфигурации/зависимостей).
+    """
     args = _parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(message)s")
 

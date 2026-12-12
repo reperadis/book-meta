@@ -8,6 +8,11 @@ from book_meta.models.extracted import Extracted
 
 
 def assemble(ir: BookIR, extracted: Extracted, source_info: dict) -> BookDocument:
+    """Стадия assemble: собрать `BookIR` и результаты extract в `BookDocument` (architecture §4).
+
+    Распознавания здесь нет — только раскладка по полям, счётчики и предупреждения. `book_id`
+    стабилен и берётся из sha256 файла, чтобы экспорты одной книги были связаны.
+    """
     book_id = source_info["sha256"][:12]
     n_math = sum(1 for b in ir.blocks if b.kind == BlockKind.MATH)
     review = [f for f in extracted.formulas if f.prov.needs_review]

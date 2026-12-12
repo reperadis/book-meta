@@ -1,3 +1,4 @@
+"""Итоговый документ метаданных `BookDocument` (architecture §3.1, §5.1)."""
 from pydantic import BaseModel
 
 from book_meta.ir import TocNode
@@ -7,6 +8,11 @@ from book_meta.models.formula import Formula
 
 
 class BookDocument(BaseModel):
+    """То, что мы заключили о книге: оглавление, библиография, формулы, рисунки и ссылки.
+
+    Metadata-first: основной текст книги сюда не входит — он остаётся в `BookIR` как evidence.
+    Каждый доменный объект несёт `Provenance`, поэтому результат можно проверить и отправить на ревью.
+    """
     schema_version: str = "1.0"
     book_id: str
     source: dict                           # {"file": ..., "sha256": ..., "format": "epub", "size": ...}

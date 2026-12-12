@@ -9,6 +9,11 @@ from book_meta.utils.paddle_runtime import PaddleSettings
 
 
 class Config(BaseModel):
+    """Настройки одного прогона: то, что пришло из CLI, передаётся через все стадии (architecture §4).
+
+    Меняя `layout`/`formula_recognizer`/`renderer`, можно заменять тяжёлые зависимости, не трогая
+    pipeline; `pages` ограничивает чтение и распознавание частью книги.
+    """
     paddle: PaddleSettings = Field(default_factory=PaddleSettings)
     layout: str = "paddle"                 # LayoutAdapter: пока только paddle
     formula_recognizer: str = "paddle"     # см. extractors/formulas/recognizers

@@ -22,14 +22,17 @@ MIN_SIDE_PX = 8  # кроп меньше - модель на нём не раб�
 
 
 class PaddleFormulaRecognizer:
+    """FormulaRecognizer на PP-FormulaNet: батчи кропов, мелкие кропы пропускаются."""
     name = "paddle"
 
     def __init__(self, settings: PaddleSettings | None = None, model=None):
+        """`model` можно подставить заглушкой в тестах, чтобы не загружать PaddleOCR."""
         self.settings = settings or PaddleSettings()
         self._model = model  # можно подставить заглушку в тестах
 
     @property
     def model(self):
+        """Модель FormulaRecognition; создаётся лениво при первом распознавании."""
         if self._model is None:
             s = self.settings
             kwargs = {**common_kwargs(s), "model_name": s.formula_model}
@@ -39,9 +42,11 @@ class PaddleFormulaRecognizer:
         return self._model
 
     def recognize(self, png: bytes) -> tuple[str, float]:
+        """Распознать один кроп; обёртка над `recognize_batch`."""
         return self.recognize_batch([png])[0]
 
     def recognize_batch(self, pngs: Sequence[bytes]) -> list[tuple[str, float]]:
+        """Распознать пачку кропов; слишком мелкие кропы возвращают пустую строку и NaN."""
         out: list[tuple[str, float]] = [("", NO_CONFIDENCE)] * len(pngs)
         todo: list[int] = [] # TODO: Naming a variable `todo` is funny, but impractical
         for i, p in enumerate(pngs):

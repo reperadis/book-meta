@@ -8,6 +8,7 @@ from book_meta.models.document import BookDocument
 
 
 def write_book_json(doc: BookDocument, out_dir: str | Path) -> Path:
+    """Стадия export: записать итоговый `BookDocument` в `<out_dir>/book.json` и вернуть путь."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     p = out / "book.json"
@@ -16,6 +17,7 @@ def write_book_json(doc: BookDocument, out_dir: str | Path) -> Path:
 
 
 def write_ir_json(ir: BookIR, out_dir: str | Path) -> Path:
+    """Отладочный экспорт: записать `BookIR` (блоки и evidence) в `<out_dir>/ir.json`."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     p = out / "ir.json"

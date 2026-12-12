@@ -1,7 +1,7 @@
 """LayoutAdapter на PP-DocLayout (PaddleOCR 3.x), работает на CPU.
 
 Страница растеризуется в `layout_dpi`, модель возвращает регионы с метками, мы переводим их в `Region`
-с нормированным bbox. Эвристики над регионами - в `book_meta.heuristics.regions` (применяются позже).
+с нормированным bbox. Эвристики над регионами - в `book_meta.rules.regions` (применяются позже).
 
 TODO: регионы для EPUB не нужны (там DOM).
 TODO: пропускать страницы без шансов на формулы/рисунки (например, по шрифтам) - параметр `pages` уже есть.
@@ -55,29 +55,38 @@ LABEL_MAP: dict[str, RegionKind] = {
 
 
 def map_label(label: str) -> RegionKind:
+    """Перевести метку PP-DocLayout в `RegionKind`; неизвестные метки становятся `OTHER`."""
     return LABEL_MAP.get(label, RegionKind.OTHER)
 
 
 def _clamp(v: float) -> float:
+    """Ограничить координату диапазоном 0..1 (модель иногда выходит за границы страницы)."""
     return min(1.0, max(0.0, v))
 
 
 class PaddleLayout:
+    """LayoutAdapter на PP-DocLayout (PaddleOCR 3.x): растеризует страницы и возвращает регионы.
+
+    Модель работает на CPU; тяжёлый импорт PaddleOCR откладывается до первого `detector`.
+    """
     name = "paddle"
 
     def __init__(self, settings: PaddleSettings | None = None, renderer: PageRenderer | None = None, detector=None):
+        """`detector` можно подставить заглушкой в тестах, чтобы не загружать модель."""
         self.settings = settings or PaddleSettings()
         self._renderer = renderer
         self._detector = detector  # можно подставить заглушку в тестах
 
     @property
     def renderer(self) -> PageRenderer:
+        """Растеризатор страниц; создаётся лениво при первом обращении."""
         if self._renderer is None:
             self._renderer = get_renderer()
         return self._renderer
 
     @property
     def detector(self):
+        """Модель PP-DocLayout; создаётся лениво, чтобы не импортировать PaddleOCR без надобности."""
         if self._detector is None:
             s = self.settings
             kwargs = {**common_kwargs(s), "model_name": s.layout_model}
@@ -105,6 +114,7 @@ class PaddleLayout:
         return out
 
     def regions(self, pdf_path: str | Path, pages: Iterable[int] | None = None) -> list[Region]:
+        """Все выбранные страницы PDF -> плоский список регионов (detection, без recognition)."""
         n = self.renderer.page_count(pdf_path)
         idx = range(n) if pages is None else sorted({p for p in pages if 0 <= p < n})
         out: list[Region] = []

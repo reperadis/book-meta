@@ -17,11 +17,17 @@ from book_meta.utils.render import get_renderer
 
 @dataclass
 class BuildResult:
+    """Результат прогона: `ir` (evidence источника) и `doc` (итоговый документ метаданных)."""
     ir: BookIR
     doc: BookDocument
 
 
 def run(path: Path | str, config: Config) -> BuildResult:
+    """Полный конвейер open -> read -> extract -> assemble (architecture §4, §6).
+
+    Создаёт источник под нужный формат, читает `BookIR`, прогоняет extractors и собирает
+    `BookDocument`; возвращает и IR, и документ — CLI экспортирует оба.
+    """
     t0 = time.perf_counter()
     info = source_info(path)  # заодно проверяет, что файл есть и формат известен
     renderer = get_renderer(config.renderer)
@@ -38,4 +44,5 @@ def run(path: Path | str, config: Config) -> BuildResult:
 
 
 def build(path: Path | str, config: Config) -> BookDocument:
+    """Упрощённый вход конвейера: вернуть только `BookDocument`, без IR (удобно внешним вызовам)."""
     return run(path, config).doc

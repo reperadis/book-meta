@@ -18,10 +18,16 @@ class ModelDependencyError(RuntimeError):
 
 
 def _default_threads() -> int:
+    """Число CPU-потоков по умолчанию: от 1 до 8, чтобы не занимать все ядра."""
     return max(1, min(os.cpu_count() or 4, 8))
 
 
 class PaddleSettings(BaseModel):
+    """Параметры моделей PaddleOCR: устройство, потоки, имена моделей, DPI и размер батча.
+
+    Layout и распознавание формул берут отсюда все настройки, поэтому прогон воспроизводим
+    и не зависит от настроек конкретного модуля.
+    """
     device: str = "cpu"                      # "cpu" | "gpu:0"
     cpu_threads: int = Field(default_factory=_default_threads, ge=1)
     enable_mkldnn: bool = True               # ускорение на Intel/AMD CPU
@@ -39,6 +45,7 @@ class PaddleSettings(BaseModel):
 
 
 def import_paddleocr() -> Any:
+    """Лениво импортировать PaddleOCR; если пакета нет — понятная `ModelDependencyError`."""
     try:
         import paddleocr  # noqa: PLC0415
     except ImportError as e:  # pragma: no cover - зависит от окружения
@@ -68,6 +75,7 @@ def pil_to_bgr(img: Any):
 
 
 def png_to_bgr(png: bytes):
+    """PNG-байты кропа -> numpy BGR, как ожидает PaddleOCR."""
     from PIL import Image  # noqa: PLC0415
 
     return pil_to_bgr(Image.open(io.BytesIO(png)))

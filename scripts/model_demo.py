@@ -24,6 +24,7 @@ from book_meta.utils.render import get_renderer  # noqa: E402
 
 
 def parse_pages(spec, n):
+    """Разобрать спецификацию страниц ('5-9', с единицы) в индексы с нуля; None — все страницы."""
     if not spec:
         return None
     pages = set()
@@ -34,6 +35,7 @@ def parse_pages(spec, n):
 
 
 def main():
+    """Демо-прогон модельной части: PDF -> формулы LaTeX, JSON с диагностикой и debug-картинки."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("pdf")
     ap.add_argument("-o", "--out", default="model_demo.json")
