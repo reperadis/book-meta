@@ -1,3 +1,94 @@
+# Актуальный backlog
+
+Нормативные требования: [`docs/specification.md`](docs/specification.md). Целевой flow: [`docs/architecture.md`](docs/architecture.md). Правила для агентов: [`AGENTS.md`](AGENTS.md).
+
+Выполняем работы короткими вертикальными срезами. До завершения P0–P2 не наращиваем новые model-specific ветки: иначе текущие PDF-specific зависимости и несовместимые Formula contracts будут закреплены.
+
+## Документация
+
+- [x] Зафиксировать ТЗ и границы MVP.
+- [x] Зафиксировать Paged/DOM architecture, доменную модель и MathML contract.
+- [x] Добавить ADR по pipeline и EPUB pagination.
+- [x] Добавить тестовую стратегию и `AGENTS.md`.
+- [ ] Поддерживать README и этот backlog в соответствии с фактическим кодом после каждого vertical slice.
+
+## P0. Восстановить воспроизводимый baseline
+
+- [ ] В `src/book_meta/pipeline.py` восстановить единое создание `renderer` до `get_layout()`/`open_book()`. В текущем рабочем дереве переменная используется до инициализации; не откатывать соседние пользовательские изменения.
+- [ ] Зафиксировать baseline tests. Последняя проверка документации: **59 passed, 2 failed, 2 xfailed**; оба failure связаны с `renderer`.
+- [ ] Добавить в `.github/workflows/ci.yml` установку проекта/dev dependencies, `pytest` и CLI smoke test. Сейчас workflow заканчивается на setup Python.
+- [ ] После исправления повторить быстрый suite без скачивания реальных ML-весов.
+
+## P1. Стабилизировать доменные и модульные контракты
+
+- [ ] Согласовать реализацию с `docs/domain-model.md`: полная доменная `Formula` + отдельная compact export projection, если четырёхполевой JSON нужен потребителям.
+- [ ] Добавить/уточнить `Table`, `Cover`, structured `ExtractionIssue`, typed candidates и `BookDocument` fields. Схему версиониpировать и добавить migration note.
+- [ ] Гарантировать валидный MathML для каждой успешной Formula; EPUB Location не ограничивать обязательной физической PDF page.
+- [ ] Сохранять `Location.block_idx`, bbox, vertical zone, Provenance, issues и crop refs до итогового результата.
+- [ ] Убрать обход `BookSource` в formula cascade: использовать source capabilities и один renderer на прогон.
+- [ ] Перенести `Region`/`RegionKind` в нейтральный IR/common layer; убрать `rules → extractors`; отделить domain `TocNode` от evidence `ir.py`.
+- [ ] Добавить явный lifecycle/close для source/renderers.
+- [ ] Пересмотреть тесты, которые закрепляют четырёхполевую Formula и постоянные EPUB/DjVu stubs; убрать self-fulfilling xfail.
+
+## P2. Библиография → BibLaTeX
+
+Требования: `MVP-BIB-001`…`MVP-BIB-009`, `MVP-OUT-001`…`MVP-OUT-006`.
+
+- [ ] Реализовать Exporter protocol/registry и CLI `--format`.
+- [ ] Реализовать BibLaTeX exporter на тестовом `BookDocument`: Unicode, авторы, `entrysubtype`/publication kind, ISBN, УДК, ББК, stable cite key и parse round-trip.
+- [ ] Реализовать `ExtractionResult` и `FieldCandidate` flow без последовательной перезаписи `BibRecord`.
+- [ ] Извлекать PDF Info/XMP candidates; EPUB OPF подключается в P3 тем же metadata contract.
+- [ ] Добавить title/imprint/colophon extractors и OCR выбранных страниц для сканов.
+- [ ] Реализовать ISBN/УДК/ББК validation/normalization и MetadataResolver policy.
+- [ ] Добавить offline-first online fallback только для missing/uncertain MVP fields, с cache и provider provenance.
+- [ ] Собирать conflicts/unresolved fields в structured issues и review.
+
+## P3. EPUB DOM track и native MathML
+
+Требования: `MVP-IN-002`, `MVP-LOC-004`…`MVP-LOC-006`, `MVP-MATH-001`…`MVP-MATH-005`.
+
+- [ ] Реализовать безопасное чтение ZIP/container/OPF/manifest/spine без Zip Slip и external entities.
+- [ ] Реализовать XHTML/SVG/DOM → BookIR, reading order, TOC и assets.
+- [ ] Native MathML использовать напрямую; TeX annotation сохранять/конвертировать без лишнего MathML → LaTeX → MathML.
+- [ ] Добавить FlowAnchor/CFI и стабильные element ids.
+- [ ] Подключить OPF candidates к P2 resolver и BibLaTeX.
+- [ ] Поддержать fixed-layout/page-list.
+- [ ] Прототипировать synthetic pagination по ADR 0002: profile, DOM id ↔ rendered rect/page mapping, `top/middle/bottom`.
+- [ ] Проверить, что native-only EPUB не импортирует/запускает Paddle.
+
+## P4. Элементы книги и review
+
+- [ ] Перенести FormulaCandidate PNG/crops в ArtifactStore и реализовать `review.md` с issues/raw output/Location.
+- [ ] Реализовать общий caption/number association для formulas/figures/tables/schemes.
+- [ ] Formula number из соседнего `formula_number` region/DOM, затем `\tag`; невалидный номер не ронять прогон.
+- [ ] Figure extractor: raster/vector/mixed, preview/original assets, `illustration/scheme/chart/other`.
+- [ ] Table model/extractor: сначала bbox, Location, preview, caption/number; cells/HTML отдельным этапом.
+- [ ] Cover extractor: PDF front page evidence и EPUB OPF cover-image.
+- [ ] Добавить failure injection: empty/malformed output, output count mismatch, model/asset errors и partial success.
+
+## P5. DjVu
+
+- [ ] Реализовать DjVuLibre adapter: `djvutxt`, `djvused`, `ddjvu` через subprocess без `shell=True`, с timeouts и dependency diagnostics.
+- [ ] Подключить DjVu к общему PagedBookReader, LayoutAdapter и formula/figure/table flows без отдельного доменного pipeline.
+- [ ] Добавить hidden text/outline, scan-only fixture и source contract tests.
+
+## P6. Качество, производительность и полная версия
+
+- [ ] Собрать golden corpus русских сканов и EPUB с эталонной разметкой; определить baseline metrics.
+- [ ] Добавить magic bytes/container validation и тесты несоответствия расширения/format.
+- [ ] Добавить JSON Schema generation/validation и Pydantic round-trip в CI.
+- [ ] Добавить ruff, mypy и import-linter после настройки зависимостей/конфигурации.
+- [ ] Добавить content-addressed checkpoints `(book_hash, stage_version, config_fingerprint)` и resume.
+- [ ] Профилировать CPU/GPU memory, DPI и bounded batches на целевом оборудовании.
+- [ ] Сравнить optional Docling/PP-Structure/pdfplumber/Camelot backends на golden corpus, не делая их центром архитектуры заранее.
+- [ ] После MVP: редакторы/переводчики/составители, серия, полное содержимое таблиц, все перекрёстные ссылки, пакетный режим и дополнительные exporters.
+
+---
+
+# Прежние рабочие заметки
+
+Ниже сохранены исходные заметки разработчиков. Они могут детализировать или дублировать актуальный backlog. Перед выполнением сверяйте их с новым ТЗ, доменной моделью и текущим кодом; не считайте упомянутые поля реализованными только потому, что они названы в заметке.
+
 <!-- ## Брать готовый MathML из EPUB
 
 В EPUB 3 формулы хранятся как MathML, то есть XML-описание структуры формулы. Программы, которые делают такие EPUB (MathJax, LaTeXML, pandoc), часто кладут в тот же `<math>` исходный LaTeX автора:

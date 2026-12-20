@@ -1,222 +1,252 @@
-# Формулы: диаграммы
+# Формулы: evidence, каскад и MathML
 
-Зелёный — уже есть в репозитории (model slice), серый — TODO, жёлтый — внешняя библиотека или инструмент.
+**Статус:** целевой контракт с пометками о текущей реализации
+**Нормативные требования:** `MVP-MATH-001`…`MVP-MATH-005` в [`specification.md`](specification.md)
+**Доменная схема:** [`domain-model.md`](domain-model.md)
 
-## 1. Типы и файлы (data flow)
+## 1. Основной принцип
 
-Что превращается во что. Каждый тип лежит в своём месте и ничего не знает о соседях.
+Формула проходит три состояния:
 
-```mermaid
-flowchart LR
-    EPUB[("EPUB")]
-    PDF[("PDF")]
-    DJVU[("DjVu")]
-
-    EPUB -->|"EpubReader"| BLK["Block (MATH)<br/>raw: MathML, alt, data-tex<br/>или байты картинки"]
-    PDF -->|"PaddleLayout"| REG["Region (formula)<br/>bbox 0..1, страница"]
-    DJVU -->|"render + layout"| REG
-    REG -->|"правила над регионами"| REG2["Region без inline<br/>и колонтитулов"]
-
-    BLK -->|"шаг 1–2: аннотация, MathML"| RAW["RawFormula<br/>latex, источник"]
-    BLK -->|"formula image"| CROP
-    REG2 -->|"render + crop"| CROP["PNG-кроп<br/>формулы"]
-    CROP -->|"PP-FormulaNet"| CAND["FormulaCandidate<br/>raw_latex, latex, hits,<br/>issues, confidence"]
-
-    RAW --> FORM["Formula<br/>latex, number, location,<br/>prov, source"]
-    CAND -->|"candidate_to_formula"| FORM
-    NUM["Region formula_number<br/>или tag / span.eqno"] -.->|"номер"| FORM
-
-    FORM --> BOOK[("book.json")]
-    FORM --> JSONL[("formulas.jsonl")]
-    CROP --> PNG[("formulas/eq_0001.png")]
-
-    classDef ready fill:#E1F5EE,stroke:#0F6E56,color:#04342C
-    classDef todo fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
-    classDef ext fill:#FAEEDA,stroke:#854F0B,color:#412402
-    class REG,REG2,CROP,CAND ready
-    class BLK,RAW,FORM,NUM,BOOK,JSONL,PNG todo
-    class EPUB,PDF,DJVU ext
+```text
+Evidence из BookIR
+  → FormulaCandidate / RawFormula
+  → валидная доменная Formula с MathML + Location + Provenance
 ```
 
-`Block` и `Region` описывают источник (где формула в книге), `Formula` — результат. Между ними промежуточные типы, чтобы каждый шаг можно было тестировать отдельно. `FormulaCandidate` нужен только для отладки модели (сырой вывод, сработавшие правила). В `Formula` и `book.json` он не попадает. Номер формулы приходит не из LaTeX, а из отдельного региона или тега, поэтому у него своя стрелка.
+`BlockKind.MATH` означает только предположение detection, что здесь находится формула. Это ещё не успешный результат.
 
-## 2. Каскад (control flow)
+В текущем коде наиболее реализована model branch PDF. Native MathML, TeX annotation и PDF text branch остаются отдельными задачами; их наличие в целевых диаграммах не означает готовность.
 
-Порядок решений внутри `extract(ir, source, config)`. Два прохода: сначала дешёвые источники для всех блоков, потом модель одним batch. Дешёвый кандидат принимается только после `latex_check`; если проверка не прошла, блок уходит к следующему источнику.
+## 2. Источники evidence
+
+| Источник | Evidence | Предпочтительный путь |
+|---|---|---|
+| EPUB `<math>` | MathML XML, CFI/DOM anchor | Native MathML → validate/normalize |
+| EPUB `<annotation encoding="application/x-tex">` | LaTeX + родительский MathML | Сначала проверить явный TeX/native MathML согласно политике качества |
+| EPUB `alt`, `data-tex` | Строка-кандидат | Validate LaTeX → convert MathML |
+| EPUB image/SVG | Asset ref, alt, DOM location | Native text при наличии, иначе image model |
+| PDF text layer | Текст внутри formula bbox | Восстановление LaTeX только при достаточной уверенности |
+| PDF/DjVu scan | Page render + formula Region | Crop → image model → LaTeX → MathML |
+| Formula number region | Соседний `formula_number`, span/eqno | Связывание по странице и геометрии |
+| Соседний текст | Paragraph/caption/context | Название, контекст и review |
+
+Наличие `raw["text_layer"]` не означает, что строку можно безопасно считать LaTeX. Например, `E = mc2` требует восстановления структуры, а не простого оборачивания в `$...$`.
+
+## 3. Каскад Chain of Responsibility
 
 ```mermaid
 flowchart TD
-    S(["extract(ir, source, config)"]) --> LOOP
+    B["MATH block"] --> N{"Есть native MathML?"}
+    N -->|"да"| NV["Безопасный XML parse<br/>validate / normalize MathML"]
+    NV -->|"валиден"| DONE["Formula.mathml"]
+    NV -->|"нет / повреждён"| T
+    N -->|"нет"| T{"Есть явный TeX?"}
 
-    subgraph P1["Проход 1: дешёвые источники, по одному блоку"]
-        LOOP["Следующий блок MATH"] --> A{"TeX-аннотация<br/>или alt / data-tex?"}
-        A -- да --> V1{"latex_check<br/>валидно?"}
-        A -- нет --> M{"Есть MathML?"}
-        V1 -- да --> R1["RawFormula<br/>(tex_annotation)"]
-        V1 -- нет --> M
-        M -- да --> C["mathml_to_latex<br/>(pandoc)"]
-        M -- нет --> T{"Есть текстовый слой<br/>внутри bbox?"}
-        C --> V2{"latex_check<br/>валидно?"}
-        V2 -- да --> R2["RawFormula<br/>(mathml_native)"]
-        V2 -- нет --> T
-        T -- да --> TXT["Восстановить LaTeX<br/>из текстового слоя"]
-        T -- нет --> Q["В очередь для модели"]
-        TXT --> V3{"latex_check<br/>валидно?"}
-        V3 -- да --> R3["RawFormula<br/>(pdf_text)"]
-        V3 -- нет --> Q
-        R1 --> NEXT{"Ещё блоки?"}
-        R2 --> NEXT
-        R3 --> NEXT
-        Q --> NEXT
-        NEXT -- да --> LOOP
-    end
+    T -->|"да"| TC["LaTeX checks<br/>latex2mathml<br/>MathML validation"]
+    TC -->|"валиден"| DONE
+    TC -->|"нет"| TXT
 
-    NEXT -- нет --> PDFQ["Формулы PDF/DjVu:<br/>регионы layout тоже идут в очередь"]
-    PDFQ --> B
+    T -->|"нет"| TXT{"Подходит PDF text layer?"}
+    TXT -->|"да"| TXC["Восстановление LaTeX<br/>checks → MathML → validation"]
+    TXC -->|"валиден"| DONE
+    TXC -->|"нет"| Q
+    TXT -->|"нет"| Q["Очередь image model"]
 
-    subgraph P2["Проход 2: модель, одним batch"]
-        B["Кропы всей очереди<br/>recognize_many"] --> RL["latex_rule, потом latex_check"]
-    end
+    Q --> CROP["Render page + crop"]
+    CROP --> MODEL["FormulaRecognizer<br/>bounded batch"]
+    MODEL --> LC["RuleSet: transforms + checks"]
+    LC --> MC["latex2mathml<br/>MathML validation"]
+    MC -->|"валиден"| DONE
+    MC -->|"ошибка"| ISSUE["ExtractionIssue + review<br/>crop + raw output + Location"]
 
-    RL --> V["Проверка pylatexenc"]
-    JOIN["Номер, название, контекст"]
-    V --> JOIN
-    R1 --> JOIN
-    R2 --> JOIN
-    R3 --> JOIN
-    JOIN --> F(["Formula + Provenance<br/>needs_review при проблемах"])
-
-    classDef ready fill:#E1F5EE,stroke:#0F6E56,color:#04342C
-    classDef todo fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
-    classDef ext fill:#FAEEDA,stroke:#854F0B,color:#412402
-    class B,RL ready
-    class S,LOOP,A,V1,M,C,V2,T,TXT,V3,R1,R2,R3,Q,NEXT,PDFQ,V,JOIN,F todo
+    DONE --> ENRICH["Number / title / context<br/>Location + Provenance + crop ref"]
 ```
 
-Аннотация проверяется раньше MathML: она лежит внутри `<math>`, а конвертация через pandoc медленнее и менее точна. Текстовый слой PDF — следующий дешёвый источник: reader кладёт текст внутри bbox в `block.text` или `block.raw["text_layer"]`, а extractor пытается восстановить LaTeX и обязательно прогоняет `latex_check`. Любой дешёвый кандидат, не прошедший проверку, уступает следующему источнику. Модель вызывается одним batch. На CPU запуск на одной формуле расточителен, а блоки без результата заранее известны. Ошибка в одном шаге не должна ронять остальные блоки: книга большая, а прогон долгий.
+### Порядок native MathML и TeX annotation
 
-## 3. Кто с кем разговаривает (PDF/DjVu, модельный путь)
+Если `<math>` содержит и валидный MathML, и TeX-аннотацию:
 
-Реализовано в `image_model.py`. Каскад (`cascade.py`) будет вызывать этот путь как последнюю ветку для всех формул PDF и формул в виде картинок из EPUB. Для DjVu это основной путь: скрытый текстовый слой обычно не содержит формул, поэтому формула — это картинка.
+- MathML является основным структурным результатом;
+- TeX может быть сохранён в `Formula.latex`;
+- не нужно конвертировать MathML → LaTeX → MathML;
+- при конфликте представлений сохраняется issue, а не производится молчаливая подмена;
+- если native MathML повреждён, TeX становится fallback.
 
-```mermaid
-sequenceDiagram
-    participant C as cascade.py (TODO)
-    participant I as image_model.py
-    participant L as PaddleLayout
-    participant R as RuleSet
-    participant P as PageRenderer
-    participant M as PaddleFormulaRecognizer
+## 4. Промежуточные типы
 
-    C->>I: recognize_formulas(pdf)
-    I->>L: regions(pdf)
-    loop каждая страница
-        L->>P: render_page(layout_dpi)
-        L->>L: PP-DocLayout, bbox в 0..1
-    end
-    L-->>I: список Region
-    loop каждая страница с регионами
-        I->>R: apply_regions
-        R-->>I: без inline и колонтитулов
-        I->>P: render_page(formula_dpi)
-        I->>M: recognize_batch(кропы)
-        M-->>I: сырой LaTeX
-        I->>R: apply_latex, check_latex
-        R-->>I: latex, issues, hits
-    end
-    I-->>C: ModelRun (FormulaCandidate, region_hits)
-    Note over C: дальше: номер, Formula, needs_review
+### 4.1. RawFormula
+
+Используется для дешёвых веток до окончательного принятия:
+
+```text
+latex: str
+source: tex_annotation | pdf_text | ...
+raw evidence ref
+issues
 ```
 
-Зачем так:
-- Две растеризации страницы с разным dpi: layout-модели хватает 150, формулам нужно 250 для чёткого кропа.
-- Правила получают список регионов страницы целиком: правило «inline» должно видеть соседние текстовые регионы.
-- Модель не знает про правила, правила не знают про модель. Их связывает только `image_model.py`.
+Он не должен попасть в `BookDocument` без MathML conversion/validation.
 
-## 4. Зависимости между модулями
+### 4.2. FormulaCandidate
 
-Стрелка значит «может импортировать». Обратных стрелок быть не должно, это можно проверять в CI (`import-linter`).
+Текущий `FormulaCandidate` уже содержит полезные данные:
 
-```mermaid
-flowchart TD
-    CLI["cli, pipeline, ingest, config"]
-    EXTR["extractors/<br/>formulas, bibliography, figures"]
-    READ["readers/"]
-    RULES["rules/"]
-    ASSEMBLE["assemble.py"]
-    EXPORT["exporters/"]
-    IR["ir/<br/>Block, BookIR"]
-    MOD["models/<br/>Formula, Figure, BibRecord, Location"]
-    UTIL["utils/"]
+- page index и bbox;
+- raw/final LaTeX;
+- confidence и layout confidence;
+- issues и RuleHit;
+- PNG crop.
 
-    CLI --> EXTR
-    CLI --> READ
-    CLI --> ASSEMBLE
-    CLI --> EXPORT
-    EXTR --> IR
-    EXTR --> RULES
-    EXTR --> MOD
-    EXTR --> UTIL
-    READ --> IR
-    READ --> MOD
-    RULES --> MOD
-    ASSEMBLE --> IR
-    ASSEMBLE --> MOD
-    EXPORT --> MOD
-    IR --> MOD
+Эти данные нельзя отбрасывать без сохранения в доменном результате, issues или review artifacts.
 
-    LIBS{{"PyMuPDF, PaddleOCR, pandoc,<br/>lxml, cairosvg"}}
-    READ -.->|"за интерфейсом"| LIBS
-    EXTR -.->|"за интерфейсом"| LIBS
+Проверки обязаны учитывать:
 
-    classDef pure fill:#E1F5EE,stroke:#0F6E56,color:#04342C
-    classDef ext fill:#FAEEDA,stroke:#854F0B,color:#412402
-    class MOD,IR pure
-    class LIBS ext
+- пустой результат;
+- несоответствие числа outputs числу crops;
+- исключение recognizer на странице/batch;
+- ошибку LaTeX rules;
+- ошибку `latex2mathml`;
+- невалидный номер после нормализации;
+- отсутствие page/flow Location.
+
+## 5. Image model path
+
+```text
+BookIR Regions
+  → region rules
+  → formula regions, сгруппированные по страницам
+  → render page при formula_dpi
+  → crop с небольшим padding
+  → bounded recognize_batch
+  → LaTeX transforms
+  → LaTeX checks
+  → MathML conversion + validation
 ```
 
-Зачем так:
-- `models/` и `ir/` ничего не импортируют из тяжёлого, поэтому их тестируют без моделей и PDF-библиотек.
-- Тяжёлые библиотеки доступны только через интерфейсы (`BookSource`, `LayoutAdapter`, `FormulaRecognizer`). Если лицензия PyMuPDF не подойдёт, меняется один модуль.
-- Сейчас `rules/` импортирует `Region` из `readers/`. Чтобы держать правило «данные не зависят от кода», `Region` стоит перенести в `ir/`.
+### Правила производительности
 
-## 5. Где работают правила
+- Layout не запускается повторно: используются регионы BookIR.
+- Renderer предоставляется source/extraction context; новый path-based renderer не создаётся в середине cascade.
+- Один batch на всю книгу не требуется. Страничный bounded batch ограничивает память и является целевым поведением по умолчанию.
+- DPI, model size и batch size настраиваются.
+- Страница без подходящих formula regions не рендерится для formula model.
+- EPUB native MathML не запускает image model.
 
-Из чего складывается итоговый LaTeX и оценка. Три вида правил, у каждого свой смысл.
+### Правила отбора регионов
 
-```mermaid
-flowchart LR
-    RAW["Сырой вывод модели"] --> R1
+Region rules могут отбрасывать:
 
-    subgraph FIX["latex_rule: меняют строку"]
-        R1["strip_math_delimiters"] --> R2["strip_tag"] --> R3["collapse_whitespace"]
-    end
+- низкую confidence;
+- вырожденные bbox;
+- формулы в header/footer;
+- inline-формулы, если эта обработка отключена конфигурацией.
 
-    R3 --> OUT["latex"]
-    OUT --> K1
+Каждое отбрасывание должно учитываться в RuleHit/stats. Нельзя молча потерять формулу между reader, rules, recognizer и assembler.
 
-    subgraph CHK["latex_check: только помечают"]
-        K1["пустой?"] --- K2["скобки,<br/>left / right"] --- K3["зацикливание,<br/>длина"]
-    end
+## 6. MathML contract
 
-    K3 --> CONF["confidence = 1 - 0.35 x число проблем"]
-    CONF --> REV{"Есть проблемы?"}
-    REV -- да --> NR["needs_review, попадает в review.md"]
-    REV -- нет --> OK["принимаем"]
+Успешный `Formula.mathml`:
 
-    R1 -.-> LOG
-    R2 -.-> LOG
-    R3 -.-> LOG["RuleHit: что и где изменено"]
+1. является well-formed XML;
+2. имеет корень `<math>`;
+3. использует namespace `http://www.w3.org/1998/Math/MathML`;
+4. содержит непустое выражение;
+5. не содержит опасных внешних entities/загрузок;
+6. сериализуется в JSON без потери структуры.
 
-    REGR["region_rule<br/>до распознавания"] -.-> LOG
+Проверка LaTeX до conversion полезна, но не заменяет проверку итогового MathML. `pylatexenc` может использоваться как дополнительный parser/check, но не доказывает математическую корректность.
 
-    classDef ready fill:#E1F5EE,stroke:#0F6E56,color:#04342C
-    classDef warn fill:#FAEEDA,stroke:#854F0B,color:#412402
-    class R1,R2,R3,K1,K2,K3,CONF,LOG,REGR ready
-    class NR warn
+Ошибка конвертации не должна приводить к:
+
+- пустому `<math/>`;
+- тексту ошибки вместо MathML;
+- исчезновению всей книги;
+- принятию raw LaTeX как успешного MathML-результата.
+
+## 7. Номер, название и контекст
+
+Приоритет номера:
+
+1. соседний `formula_number` region или DOM span/eqno;
+2. `\tag{...}` / `\tag*{...}` в исходном LaTeX;
+3. другой явный evidence.
+
+Геометрическое связывание PDF/DjVu номера обычно использует:
+
+- ту же страницу;
+- положение справа от формулы;
+- близость по вертикали;
+- допустимый шаблон номера.
+
+Номер нормализуется без внешних скобок, но `number_raw` может сохранять исходник. Невалидный номер лучше отправить в review, чем ронять уже успешный MathML.
+
+Для review и последующего title extraction следует сохранять ограниченный `context_before`: ближайший предшествующий текст в reading order. Контекст не должен автоматически становиться названием формулы без evidence.
+
+## 8. Location
+
+Для каждой успешной формулы сохраняются:
+
+- стабильный element id;
+- `block_idx` исходного MATH block;
+- page index/number/kind;
+- printed page label при наличии;
+- flow/CFI для EPUB;
+- bbox внутри системы;
+- `top/middle/bottom` для вывода;
+- crop asset ref.
+
+Для reflowable EPUB page является synthetic и связана с PaginationProfile. Нельзя требовать только физический PDF page и тем самым сделать EPUB-формулу непредставимой.
+
+## 9. Review и артефакты
+
+Для неуспешной или неуверенной формулы review должен содержать:
+
+```text
+book_id / formula_candidate_id
+page + vertical_zone + flow anchor
+PNG crop
+raw LaTeX, если был
+normalized LaTeX, если был
+MathML/conversion error
+RuleHit / issues
+model/layout confidence и их происхождение
 ```
 
-Зачем так:
-- Правила, которые меняют текст, отделены от проверок, которые его только оценивают: ошибочная замена тихо портит результат, а проверка максимум ошибочно пометит формулу.
-- Модель не отдаёт уверенность, поэтому её заменяют проверки. Оценка грубая и нужна для очереди на ревью, не для статистики.
-- Лог `RuleHit` позволяет понять, какое правило испортило конкретную формулу, и измерить пользу каждого правила на golden corpus.
+Одна ошибка обрабатывается независимо от остальных формул. В итоговые `BookDocument.formulas` попадают только валидные Formula; review показывает неполноту результата.
+
+## 10. Границы модулей
+
+Целевое распределение:
+
+| Модуль | Ответственность |
+|---|---|
+| `readers/` | Найти/прочитать evidence, DOM/regions, предоставить render/assets |
+| `rules/` | Преобразования и checks без зависимости от concrete readers/models |
+| `extractors/formulas/` | Каскад, recognition, numbering, candidate creation |
+| `models/formula.py` | Инварианты итоговой Formula |
+| `utils/mathml.py` | Conversion/validation helpers без знания pipeline |
+| `ArtifactStore` | PNG и другие бинарные артефакты |
+| `exporters/review.py` | Представление уже полученных issues/assets |
+
+`rules` не должны импортировать helper из `extractors`; `Region` должен находиться в нейтральном IR/common layer.
+
+## 11. Обязательные тесты
+
+- native MathML без вызова модели;
+- native MathML + TeX annotation без round-trip;
+- fallback после повреждённого native MathML;
+- invalid TeX → следующая ветка;
+- пустой model output;
+- malformed MathML/XML;
+- model exception на одной странице;
+- output count меньше/больше числа crops;
+- несколько формул с одинаковыми/похожими bbox;
+- formula number из region и из tag;
+- invalid number не уничтожает остальные результаты;
+- сохранение block_idx/bbox/zone/provenance/crop;
+- EPUB formula с page + flow anchors;
+- отсутствие Paddle import в native-only EPUB сценарии;
+- MathML round-trip через BookDocument JSON.
+
+Подробная тестовая стратегия: [`testing.md`](testing.md).
