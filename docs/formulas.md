@@ -16,7 +16,7 @@ Evidence из BookIR
 
 `BlockKind.MATH` означает только предположение detection, что здесь находится формула. Это ещё не успешный результат.
 
-В текущем коде наиболее реализована model branch PDF. Native MathML, TeX annotation и PDF text branch остаются отдельными задачами; их наличие в целевых диаграммах не означает готовность.
+В текущем P0/P1-срезе активна **только модельная ветка PDF**. Дешёвые helpers Native MathML, TeX annotation и PDF text оставлены для следующих этапов, но из `cascade.extract()` не вызываются; поэтому смешанная cheap/model очередь отсутствует. Модельная ветка создаёт полную доменную `Formula` с MathML, Location/bbox/vertical_zone, Provenance, `RecognitionDiagnostics` (raw LaTeX, layout confidence, RuleHit), issues и crop ref в `ArtifactStore`. Расширенная MathML validation/security (allowlist элементов, внешние ссылки, foreign content) осознанно отложена и не считается выполненной.
 
 ## 2. Источники evidence
 
@@ -229,7 +229,7 @@ model/layout confidence и их происхождение
 | `ArtifactStore` | PNG и другие бинарные артефакты |
 | `exporters/review.py` | Представление уже полученных issues/assets |
 
-`rules` не должны импортировать helper из `extractors`; `Region` должен находиться в нейтральном IR/common layer.
+`rules` не импортируют helper из `extractors` (разбор `\tag` перенесён в `rules/latex.py`); `Region`/`RegionKind` находятся в нейтральном `book_meta.ir`.
 
 ## 11. Обязательные тесты
 

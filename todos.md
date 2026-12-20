@@ -14,21 +14,33 @@
 
 ## P0. Восстановить воспроизводимый baseline
 
-- [ ] В `src/book_meta/pipeline.py` восстановить единое создание `renderer` до `get_layout()`/`open_book()`. В текущем рабочем дереве переменная используется до инициализации; не откатывать соседние пользовательские изменения.
-- [ ] Зафиксировать baseline tests. Последняя проверка документации: **59 passed, 2 failed, 2 xfailed**; оба failure связаны с `renderer`.
-- [ ] Добавить в `.github/workflows/ci.yml` установку проекта/dev dependencies, `pytest` и CLI smoke test. Сейчас workflow заканчивается на setup Python.
-- [ ] После исправления повторить быстрый suite без скачивания реальных ML-весов.
+- [x] В `src/book_meta/pipeline.py` восстановить единое создание `renderer` до `get_layout()`/`open_book()`. Исходная ошибка использования переменной до инициализации устранена без отката соседних пользовательских изменений.
+- [x] Зафиксировать исходный baseline tests: **59 passed, 2 failed, 2 xfailed**; оба failure были связаны с `renderer`.
+- [x] Добавить в `.github/workflows/ci.yml` установку проекта/dev dependencies, `pytest` и CLI smoke test; добавить `uv.lock` в Git и проверить `uv sync --extra dev --frozen --dry-run`.
+- [x] После исправления повторить быстрый suite без скачивания реальных ML-весов.
 
 ## P1. Стабилизировать доменные и модульные контракты
 
-- [ ] Согласовать реализацию с `docs/domain-model.md`: полная доменная `Formula` + отдельная compact export projection, если четырёхполевой JSON нужен потребителям.
-- [ ] Добавить/уточнить `Table`, `Cover`, structured `ExtractionIssue`, typed candidates и `BookDocument` fields. Схему версиониpировать и добавить migration note.
-- [ ] Гарантировать валидный MathML для каждой успешной Formula; EPUB Location не ограничивать обязательной физической PDF page.
-- [ ] Сохранять `Location.block_idx`, bbox, vertical zone, Provenance, issues и crop refs до итогового результата.
-- [ ] Убрать обход `BookSource` в formula cascade: использовать source capabilities и один renderer на прогон.
-- [ ] Перенести `Region`/`RegionKind` в нейтральный IR/common layer; убрать `rules → extractors`; отделить domain `TocNode` от evidence `ir.py`.
-- [ ] Добавить явный lifecycle/close для source/renderers.
-- [ ] Пересмотреть тесты, которые закрепляют четырёхполевую Formula и постоянные EPUB/DjVu stubs; убрать self-fulfilling xfail.
+- [x] Согласовать реализацию с `docs/domain-model.md`: полная доменная `Formula` + отдельная compact export projection, если четырёхполевой JSON нужен потребителям.
+- [x] Добавить/уточнить `Table`, `Cover`, structured `ExtractionIssue`, typed candidates и `BookDocument` fields. Схему версиониpировать и добавить migration note.
+- [x] Реализовать базовую проверку MathML для каждой успешной Formula; EPUB Location не ограничивать обязательной физической PDF page. Расширенная validation/security вынесена за пределы среза по решению.
+- [x] Сохранять `Location.block_idx`, bbox, vertical zone, Provenance, issues и crop refs до итогового результата.
+- [x] Убрать обход `BookSource` в formula cascade: использовать source capabilities и один renderer на прогон.
+- [x] Перенести `Region`/`RegionKind` в нейтральный IR/common layer; убрать `rules → extractors`; отделить domain `TocNode` от evidence `ir.py`.
+- [x] Добавить явный lifecycle/close для source/renderers.
+- [x] Пересмотреть тесты, которые закрепляют четырёхполевую Formula и постоянные EPUB/DjVu stubs; убрать self-fulfilling xfail.
+
+### Обязательные исправления ревью P0–P1
+
+- [x] Добавить `uv.lock` в Git; проверить frozen sync без изменений окружения.
+- [x] Оставить в `cascade.extract()` только model path; дешёвые ветки не вызывать до их отдельной реализации.
+- [x] Добавить `formula_region_missing`, `formula_region_invalid`, `formula_location_missing` и финальную сверку `formula_candidate_missing`.
+- [x] Сохранять crop/raw diagnostics для unmatched recognizer candidates.
+- [x] Проверять short/extra output в реальном `PaddleFormulaRecognizer` и преобразовывать его в `recognizer_result_count_mismatch`.
+- [x] Добавить `RuleHit.error`; преобразовывать ошибки LaTeX/region rules в `formula_rule_failed` и `needs_review=True`.
+- [x] Сохранять `RecognitionDiagnostics`: raw LaTeX, layout confidence и RuleHit.
+- [x] Добавить regression tests для model-only, regionless/unmatched blocks, Paddle count mismatch и rule failures; текущий результат — **106 passed**.
+- [ ] Расширенная MathML validation/security — **отложено по явному решению**, не блокирует текущий P0/P1-срез.
 
 ## P2. Библиография → BibLaTeX
 
@@ -58,7 +70,7 @@
 
 ## P4. Элементы книги и review
 
-- [ ] Перенести FormulaCandidate PNG/crops в ArtifactStore и реализовать `review.md` с issues/raw output/Location.
+- [ ] Реализовать `review.md` с issues/raw output/Location; PNG/crops уже сохраняются в `ArtifactStore` (P1).
 - [ ] Реализовать общий caption/number association для formulas/figures/tables/schemes.
 - [ ] Formula number из соседнего `formula_number` region/DOM, затем `\tag`; невалидный номер не ронять прогон.
 - [ ] Figure extractor: raster/vector/mixed, preview/original assets, `illustration/scheme/chart/other`.

@@ -22,7 +22,7 @@ def get_layout(name: str = "paddle", settings: PaddleSettings | None = None,
 
 def open_book(path: Path | str, *, layout: LayoutAdapter | None = None,
               renderer: PageRenderer | None = None, pages: str | None = None) -> BookSource:
-    """Стадия `open`: определить формат и вернуть `BookSource` для PDF, EPUB или DjVu (architecture §4).
+    """Стадия `open`: определить формат и вернуть `BookSource` для PDF, EPUB или DjVu.
 
     `layout`, `renderer` и `pages` можно передать снаружи, чтобы переиспользовать уже созданные
     объекты и ограничить набор страниц; иначе источник создаст зависимости сам.
@@ -33,13 +33,18 @@ def open_book(path: Path | str, *, layout: LayoutAdapter | None = None,
         from book_meta.utils.render import get_renderer  # noqa: PLC0415
 
         renderer = renderer or get_renderer()
-        return PdfSource(path, layout=layout or get_layout(renderer=renderer), renderer=renderer, pages=pages)
-        
+        return PdfSource(
+            path,
+            layout=layout or get_layout(renderer=renderer),
+            renderer=renderer,
+            pages=pages,
+        )
+
     if fmt == "epub":
         from book_meta.readers.epub import EpubSource  # noqa: PLC0415
 
         return EpubSource(path)
-    
+
     from book_meta.readers.djvu import DjvuSource  # noqa: PLC0415
 
     return DjvuSource(path)

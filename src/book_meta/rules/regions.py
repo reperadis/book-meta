@@ -1,9 +1,9 @@
 """Стартовые правила над регионами разметки (до распознавания). Пороги - константы вверху, правьте под корпус."""
 from __future__ import annotations
 
+from book_meta.ir import TEXT_LIKE, Region, RegionKind
 from book_meta.rules.base import PageContext, region_rule
 from book_meta.rules.geom import overlap_fraction
-from book_meta.readers.layout_base import TEXT_LIKE, Region, RegionKind
 
 FORMULA_MIN_CONFIDENCE = 0.5     # уверенность layout-модели для региона formula
 MIN_AREA = 1e-4                  # доля площади страницы; меньше - мусорная рамка

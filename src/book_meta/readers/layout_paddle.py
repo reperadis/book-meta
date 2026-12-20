@@ -14,8 +14,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from book_meta.ir import Region, RegionKind
 from book_meta.models.location import Rect
-from book_meta.readers.layout_base import Region, RegionKind
 from book_meta.utils.paddle_runtime import (
     PaddleSettings,
     common_kwargs,
@@ -113,8 +113,11 @@ class PaddleLayout:
         out.sort(key=lambda r: (r.bbox.y0, r.bbox.x0))
         return out
 
-    def regions(self, pdf_path: str | Path, pages: Iterable[int] | None = None) -> list[Region]:
+    def regions(self, source_path: str | Path | None = None, pages: Iterable[int] | None = None) -> list[Region]:
         """Все выбранные страницы PDF -> плоский список регионов (detection, без recognition)."""
+        if source_path is None:
+            raise ValueError("PaddleLayout.regions требует путь к PDF")
+        pdf_path = source_path
         n = self.renderer.page_count(pdf_path)
         idx = range(n) if pages is None else sorted({p for p in pages if 0 <= p < n})
         out: list[Region] = []

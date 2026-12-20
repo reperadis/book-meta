@@ -1,10 +1,17 @@
-"""Описание файла книги: проверка существования и поддерживаемого расширения."""
+"""Описание файла книги: проверка существования, формата и метаданные источника."""
 from __future__ import annotations
 
 import hashlib
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 # Расширение -> формат. DjVu встречается как с расширением .djvu, так и .djv.
 SUPPORTED_FORMATS: dict[str, str] = {
@@ -16,22 +23,22 @@ SUPPORTED_FORMATS: dict[str, str] = {
 _FORMATS = frozenset(SUPPORTED_FORMATS.values())
 
 
+class SourceInfo(BaseModel):
+    """Типизированное описание источника для `BookDocument.source`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file: str
+    sha256: str = Field(min_length=1)
+    format: str
+    size: int | None = Field(default=None, ge=0)
+
+
 class BookFile(BaseModel):
     """Файл книги на диске.
 
     ``format`` и ``size`` выводятся из ``path``, но остаются обычными полями
-    Pydantic: если их передать явно, ``__check_*``-валидаторы проверят
-    согласованность с файлом. Все проверки выполняются при создании объекта,
-    поэтому дальше по коду можно работать с уже валидным ``BookFile``.
-
-    Attributes:
-        path: Путь к файлу книги.
-        format: Формат книги: ``pdf``, ``epub`` или ``djvu``.
-        size: Размер файла в байтах.
-
-    Raises:
-        pydantic.ValidationError: Файл не существует, не является обычным файлом,
-            расширение не поддерживается или поля противоречат файлу.
+    Pydantic: если их передать явно, валидаторы проверят согласованность с файлом.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -118,11 +125,11 @@ class BookFile(BaseModel):
                 digest.update(chunk)
         return digest.hexdigest()
 
-    def source_info(self) -> dict[str, str | int]:
+    def source_info(self) -> SourceInfo:
         """Описать файл для поля ``BookDocument.source``."""
-        return {
-            "file": self.name,
-            "sha256": self.sha256(),
-            "format": self.format,
-            "size": self.size,
-        }
+        return SourceInfo(
+            file=self.name,
+            sha256=self.sha256(),
+            format=self.format,
+            size=self.size,
+        )

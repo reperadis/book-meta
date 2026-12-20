@@ -30,17 +30,21 @@ PDF → PaddleLayout → BookIR → image formula model → LaTeX checks
 
 Реализованы полезные порты `BookSource`, `LayoutAdapter`, `FormulaRecognizer`, `PageRenderer`, модели Location/Provenance, RuleSet и `FormulaCandidate`.
 
+После P1 (schema 2.0) реализованы полные доменные `Formula`/`Location`/`Provenance`/
+`ExtractionIssue`, `Table`/`Cover`-модели, typed candidates, `ArtifactStore` для crops,
+capabilities и lifecycle source/renderer, один renderer на прогон и единый слой
+`Region`/`TocNode` без обратных зависимостей.
+
 Ограничения текущего кода:
 
-- EPUB и DjVu readers — заглушки;
+- EPUB и DjVu readers — заглушки (capabilities и lifecycle уже объявлены);
 - BibTeX/BibLaTeX и review exporters — заглушки;
-- библиографическая запись пока создаётся пустой;
-- доменных `Table`, `Cover`, `CrossReference` нет;
-- formula path обходит `BookSource.render()` и повторно использует path-based renderer;
-- итоговая `Formula` уже `FormulaCandidate` и теряет часть Location/diagnostics;
-- CI пока не содержит полноценного запуска тестов.
+- библиографическая запись пока создаётся пустой, metadata extractors не реализованы;
+- extractors для `Figure`/`Table`/`Cover` и caption/number association не реализованы;
+- дешёвые ветки каскада формул (native MathML/TeX annotation/PDF text) пока не активны: по решению для P0/P1 используется только model path;
+- расширенная MathML validation/security (allowlist, внешние ссылки, foreign content) отложена по решению и не считается выполненной.
 
-Эти ограничения являются backlog, а не целевыми инвариантами.
+CI устанавливает проект по отслеживаемому `uv.lock`, запускает быстрый suite и CLI smoke test. Эти ограничения являются backlog, а не целевыми инвариантами.
 
 ### 2.2. Целевая форма
 

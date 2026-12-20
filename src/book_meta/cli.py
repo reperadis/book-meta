@@ -1,4 +1,4 @@
-"""book-meta book.pdf -o out/ [--pages 5-9] [--threads 4] ...  ->  out/book.json + out/ir.json"""
+"""book-meta book.pdf -o out/ [--pages 5-9] [--threads 4] ...  ->  out/book.json + out/ir.json + assets"""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +30,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """Точка входа CLI: разобрать аргументы, прогнать pipeline и записать артефакты.
 
-    Возвращает код выхода (0 — успех, 2 — известная ошибка конфигурации/зависимостей).
+    Возвращает код выхода (0 — успех, 2 — известная ошибка конфигурации/зависимостей/записи).
     """
     args = _parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(message)s")
@@ -46,17 +46,17 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         result = run(args.path, config)
-    except (NotImplementedError, ModelDependencyError, FileNotFoundError, ValueError) as e:
+        book = write_book_json(result.doc, config.out_dir)
+        ir = write_ir_json(result.ir, config.out_dir)
+    except (NotImplementedError, ModelDependencyError, FileNotFoundError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-
-    book = write_book_json(result.doc, config.out_dir)
-    ir = write_ir_json(result.ir, config.out_dir)
 
     doc = result.doc
     print(f"{doc.stats['formulas']} формул (блоков MATH: {doc.stats['math_blocks']})")
     for f in doc.formulas:
+        page = f.location.page.page_number if f.location.page else "?"
         number = f" ({f.number})" if f.number else ""
-        print(f"  стр. {f.page}{number}: {f.mathml[:80]}")
+        print(f"  стр. {page}{number}: {f.mathml[:80]}")
     print(f"-> {book}\n-> {ir}")
     return 0

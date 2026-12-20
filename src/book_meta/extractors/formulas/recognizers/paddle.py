@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 from PIL import Image
 
-from book_meta.extractors.formulas.recognizers import NO_CONFIDENCE
+from book_meta.extractors.formulas.recognizers import NO_CONFIDENCE, RecognizerResultCountError
 from book_meta.utils.paddle_runtime import (
     PaddleSettings,
     common_kwargs,
@@ -59,7 +59,9 @@ class PaddleFormulaRecognizer:
         bs = max(1, self.settings.formula_batch_size)
         for start in range(0, len(todo), bs):
             chunk = todo[start:start + bs]
-            results = self.model.predict([png_to_bgr(pngs[i]) for i in chunk], batch_size=bs)
+            results = list(self.model.predict([png_to_bgr(pngs[i]) for i in chunk], batch_size=bs))
+            if len(results) != len(chunk):
+                raise RecognizerResultCountError(expected=len(chunk), actual=len(results))
             for i, res in zip(chunk, results):
                 out[i] = (str(result_data(res).get("rec_formula", "")), NO_CONFIDENCE)
         return out

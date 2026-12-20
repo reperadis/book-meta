@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from book_meta.models.book_file import SUPPORTED_FORMATS, BookFile
+from book_meta.models.book_file import SUPPORTED_FORMATS, BookFile, SourceInfo
 
 # Оставлено для совместимости с существующими импортами.
 FORMATS = SUPPORTED_FORMATS
@@ -24,6 +24,6 @@ def detect_format(path: str | Path) -> str:
     return BookFile(path=path).format
 
 
-def source_info(path: str | Path) -> dict[str, str | int]:
+def source_info(path: str | Path) -> SourceInfo:
     """Описать файл для ``BookDocument.source``: имя, SHA-256, формат и размер."""
     return BookFile(path=path).source_info()

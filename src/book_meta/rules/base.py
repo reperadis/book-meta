@@ -26,7 +26,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from book_meta.readers.layout_base import Region
+from book_meta.ir import Region
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +51,8 @@ class LatexContext:
     width_px: int | None = None      # размер кропа
     height_px: int | None = None
     region: Region | None = None
+    formula_number: str | None = None
+    formula_number_raw: str | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class RuleHit:
     kind: Kind
     detail: str = ""
     removed: tuple[Region, ...] = field(default=(), compare=False)
+    error: bool = False
 
 
 RegionRule = Callable[[list[Region], PageContext], list[Region]]
@@ -132,7 +135,7 @@ class RuleSet:
         for e in self._active(Kind.REGIONS):
             new, err = self._call(e, list(cur), ctx)
             if err:
-                hits.append(RuleHit(e.name, Kind.REGIONS, err))
+                hits.append(RuleHit(e.name, Kind.REGIONS, err, error=True))
                 continue
             removed = tuple(r for r in cur if r not in new)
             added = [r for r in new if r not in cur]
@@ -148,7 +151,7 @@ class RuleSet:
         for e in self._active(Kind.LATEX):
             new, err = self._call(e, cur, ctx)
             if err:
-                hits.append(RuleHit(e.name, Kind.LATEX, err))
+                hits.append(RuleHit(e.name, Kind.LATEX, err, error=True))
                 continue
             if new != cur:
                 hits.append(RuleHit(e.name, Kind.LATEX, f"{_short(cur)!r} -> {_short(new)!r}"))

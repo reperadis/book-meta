@@ -10,7 +10,6 @@ __pycache__/
 .vscode/
 .venv/
 venv/
-**.lock
 
 # Development procession data
 test files/

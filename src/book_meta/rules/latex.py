@@ -1,13 +1,9 @@
-"""Правила над LaTeX от модели. Модель не отдаёт уверенность, поэтому проверки её заменяют.
-
-TODO: сверка с TeX-аннотацией/MathML (EPUB) и проверка через pylatexenc - formulas/cascade.py.
-"""
+"""Правила над LaTeX от модели. Модель не отдаёт уверенность, поэтому проверки её заменяют."""
 from __future__ import annotations
 
 import re
 
 from book_meta.rules.base import LatexContext, latex_check, latex_rule
-from book_meta.extractors.formulas.numbering import extract_tag_from_latex
 
 MAX_LEN = 1200         # длиннее - почти наверняка зацикливание декодера
 CHECK_PENALTY = 0.35      # снижение confidence за каждую найденную проблему
@@ -17,6 +13,16 @@ _TAG = re.compile(r"\\tag\*?\s*\{[^{}]*\}")
 _LOOP = re.compile(r"(.{6,}?)\1{4,}")
 _LEFT = re.compile(r"\\left(?![A-Za-z])")
 _RIGHT = re.compile(r"\\right(?![A-Za-z])")
+
+
+def extract_tag_from_latex(latex: str) -> tuple[str, str | None]:
+    """Найти ``\\tag{...}`` / ``\\tag*{...}`` и вернуть (LaTeX без тега, номер или None)."""
+    match = re.search(r"\\tag\*?\s*\{([^{}]+)\}", latex)
+    if match:
+        number = match.group(1).strip()
+        latex_clean = re.sub(r"\\tag\*?\s*\{[^{}]+\}", "", latex).strip()
+        return latex_clean, number
+    return latex, None
 
 
 # Правила
@@ -37,7 +43,7 @@ def strip_math_delimiters(latex: str, ctx: LatexContext) -> str:
 
 @latex_rule("strip_tag", order=20)
 def strip_tag(latex: str, ctx: LatexContext) -> str:
-    """Вырезать `\\tag{...}` из LaTeX, чтобы он не попадал в `Formula.latex` (номер формулы обрабатывается отдельно)."""
+    """Вырезать `\\tag{...}` из LaTeX, чтобы он не попадал в `Formula.latex`."""
     latex_clean, number = extract_tag_from_latex(latex)
     if number:
         ctx.formula_number = number
@@ -81,8 +87,8 @@ def check_braces(latex: str, ctx: LatexContext) -> str | None:
 @latex_check("unbalanced_left_right", order=30)
 def check_left_right(latex: str, ctx: LatexContext) -> str | None:
     """Проверка: число `\\left` и `\\right` должно совпадать."""
-    l, r = len(_LEFT.findall(latex)), len(_RIGHT.findall(latex))
-    return f"\\left: {l}, \\right: {r}" if l != r else None
+    left, right = len(_LEFT.findall(latex)), len(_RIGHT.findall(latex))
+    return f"\\left: {left}, \\right: {right}" if left != right else None
 
 
 @latex_check("repetition_loop", order=40)

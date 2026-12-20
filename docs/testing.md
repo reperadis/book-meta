@@ -251,17 +251,16 @@ tests/golden/ или отдельное хранилище
 
 Начальные пороги устанавливаются после baseline. Нельзя выбирать пороги так, чтобы скрыть регрессию. Изменения resolver/model/rules сравниваются с предыдущим baseline на одном корпусе и конфигурации.
 
-## 7. Текущие тесты, требующие пересмотра
+## 7. Тесты, пересмотренные в P1
 
-При миграции схемы нужно осознанно изменить:
-
-- тесты, требующие строго четыре поля `Formula` и запрещающие служебные/доменные поля;
-- тесты, закрепляющие EPUB/DjVu как постоянные stubs;
-- xfail, который сам выбрасывает `NotImplementedError` вместо проверки поведения;
-- strict xfail на остальные метаданные — маркер снимается при реализации, иначе XPASS станет failure;
-- пустой `tests/test_ingest.py`.
-
-Если compact four-field output нужен, его проверяют как export projection, а полный доменный объект — отдельными contract tests.
+- Четырёхполевой JSON проверяется только как явная `SimpleFormulaProjection`, а полная доменная
+  `Formula` — отдельными contract tests (MathML, Location, Provenance, issues, assets).
+- EPUB/DjVu больше не закрепляются как постоянные stubs: проверяются capabilities и lifecycle
+  источников; реализация относится к P3/P5.
+- Self-fulfilling xfail и strict xfail на будущие metadata удалены; `tests/test_ingest.py`
+  заполнен тестами формата/`SourceInfo`.
+- Добавлены тесты schema 2.0, cascade issues/crop refs, одного renderer на прогон и
+  направлений зависимостей между слоями.
 
 ## 8. CI
 
@@ -274,7 +273,7 @@ tests/golden/ или отдельное хранилище
 5. JSON Schema/BibLaTeX golden tests после их появления;
 6. ruff/mypy/import-linter после введения конфигурации.
 
-Текущий `.github/workflows/ci.yml` на момент написания документа заканчивается на setup Python и не защищает проект от регрессий. Это P0-задача из `todos.md`.
+`.github/workflows/ci.yml` выполняет `uv sync --extra dev --frozen`, `uv run pytest -q` и CLI smoke test (`book-meta --help`, `python -m book_meta --help` и проверку кода 2 на отсутствующем файле) без ML-весов и сети.
 
 ## 9. Definition of Done для изменения
 

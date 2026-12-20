@@ -1,6 +1,6 @@
 # book-meta — доменная модель и выходные контракты
 
-**Статус:** целевая модель; текущая Pydantic-схема подлежит поэтапной миграции
+**Статус:** целевая модель; Pydantic-схема 2.0 реализована для BookDocument/Formula/Location/issues/artifacts (см. [`migration-2.0.md`](migration-2.0.md)); extractors figures/tables/covers/bibliography ещё впереди
 **Связанные документы:** [`specification.md`](specification.md), [`architecture.md`](architecture.md)
 
 ## 1. Принципы
@@ -167,6 +167,8 @@ details: dict[str, JSONValue]
 - `epub_pagination_unavailable`;
 - `asset_extraction_failed`.
 
+В schema 2.0 также используются коды `formula_latex_check_failed`, `formula_number_invalid`, `formula_location_missing`, `formula_validation_failed`, `formula_recognition_unavailable`, `formula_candidate_unmatched`, `formula_crop_failed`, `formula_render_failed`, `formula_region_filtered`, `recognizer_failed` (см. [`migration-2.0.md`](migration-2.0.md)).
+
 `BookDocument.warnings: list[str]` недостаточен для целевой схемы. Во время миграции строки могут генерироваться как compatibility projection из structured issues.
 
 ## 5. Кандидаты и resolver
@@ -276,7 +278,10 @@ LocatedElement
 mathml: str
 latex: str | None
 mathml_source: native | tex_annotation | pdf_text | image_model | manual
+diagnostics: RecognitionDiagnostics | None
 ```
+
+`RecognitionDiagnostics` сохраняет `raw_latex`, `layout_confidence` и типизированные `RuleHitDiagnostic` (`rule`, `kind`, `detail`, `error`). Эти данные нужны для review и не заменяют итоговые `mathml`/`latex` или основной `Provenance`.
 
 Инварианты:
 
@@ -425,8 +430,8 @@ extensions: dict[str, JSONValue]
 
 ## 13. Версионирование и совместимость
 
-- Текущая четырёхполевая `Formula(title, page, mathml, number)` не должна неявно считаться полной доменной схемой 2.0.
-- Если она нужна потребителям, создаётся `SimpleFormulaProjection` с явным именем exporter/projection.
-- Изменение обязательных полей, Location или enums требует повышения `schema_version` и migration note.
+- Четырёхполевая `Formula(title, page, mathml, number)` больше не является доменной схемой: в schema 2.0 `BookDocument.formulas` содержит полную доменную `Formula`.
+- Для потребителей компактного четырёхполевого JSON создана явная проекция `SimpleFormulaProjection` (`book_meta.models.projections`).
+- Изменение обязательных полей, Location или enums требует повышения `schema_version` и migration note; переход 1.0 → 2.0 описан в [`migration-2.0.md`](migration-2.0.md).
 - JSON Schema генерируется из моделей и проверяется в CI; вручную поддерживаемая независимая копия схемы не должна расходиться с кодом.
 - Неизвестные extensions сохраняются при round-trip там, где это безопасно и предусмотрено моделью.

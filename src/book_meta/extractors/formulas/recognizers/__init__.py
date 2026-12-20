@@ -13,6 +13,15 @@ from book_meta.utils.paddle_runtime import PaddleSettings
 NO_CONFIDENCE = math.nan  # если модель не отдаёт уверенность; итоговую оценку считает heuristics.latex
 
 
+class RecognizerResultCountError(ValueError):
+    """Recognizer вернул меньше или больше результатов, чем получил входов."""
+
+    def __init__(self, expected: int, actual: int) -> None:
+        self.expected = expected
+        self.actual = actual
+        super().__init__(f"распознаватель вернул {actual} результатов на {expected} входов")
+
+
 class FormulaRecognizer(Protocol):
     """Контракт recognition «изображение формулы -> LaTeX» (architecture §3.2–3.3).
 

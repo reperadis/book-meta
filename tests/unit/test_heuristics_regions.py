@@ -3,7 +3,7 @@ import pytest
 from book_meta.rules import LatexContext, PageContext, default_rules, latex_rule, region_rule
 from book_meta.rules.base import REGISTRY
 from book_meta.models.location import Rect
-from book_meta.readers.layout_base import Region, RegionKind
+from book_meta.ir import Region, RegionKind
 
 
 def reg(kind, x0, y0, x1, y1, conf=0.9, page=0):
@@ -73,6 +73,7 @@ def test_broken_rule_does_not_kill_run_unless_strict():
     try:
         latex, hits = default_rules(strict=False).apply_latex("x", LatexContext())
         assert latex == "x" and any(h.rule == "test_boom" and "boom" in h.detail for h in hits)
+        assert any(h.rule == "test_boom" and h.error for h in hits)
         with pytest.raises(RuntimeError):
             default_rules(strict=True).apply_latex("x", LatexContext())
     finally:

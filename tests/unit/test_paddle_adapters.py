@@ -8,9 +8,15 @@ import pytest
 from PIL import Image
 
 from book_meta.extractors.formulas.image_model import recognize_formulas
-from book_meta.extractors.formulas.recognizers import get_recognizer, recognize_many
+from book_meta.extractors.formulas.recognizers import (
+    RecognizerResultCountError,
+    get_recognizer,
+    recognize_many,
+)
 from book_meta.extractors.formulas.recognizers.paddle import PaddleFormulaRecognizer
-from book_meta.readers.layout_base import RegionKind
+from book_meta.ir import Region, RegionKind
+from book_meta.models.location import Rect
+from book_meta.readers.base import SourceCapabilities
 from book_meta.readers.layout_paddle import PaddleLayout, map_label
 from book_meta.utils import paddle_runtime
 from book_meta.utils.paddle_runtime import PaddleSettings
@@ -69,6 +75,38 @@ class FakeRenderer:
 
     def render_page(self, path, page_index, dpi):
         return Image.new("RGB", (400, 500), "white")
+
+
+class FakePageSource:
+    """Источник с capability render: отдаёт страницу через render_page, без пути к файлу."""
+
+    capabilities = SourceCapabilities(paged=True, render=True)
+
+    def __init__(self):
+        self.calls = []
+
+    def render_page(self, page_index, dpi):
+        self.calls.append((page_index, dpi))
+        return FakeRenderer().render_page("ignored", page_index, dpi)
+
+
+class StaticLayout:
+    def __init__(self, regions):
+        self._regions = regions
+
+    def regions(self, source_path=None, pages=None):
+        if pages is None:
+            return list(self._regions)
+        wanted = set(pages)
+        return [r for r in self._regions if r.page_index in wanted]
+
+
+def page_regions():
+    return [
+        Region(kind=RegionKind.TEXT, raw_label="text", bbox=Rect(x0=0.1, y0=0.05, x1=0.9, y1=0.3), page_index=0, confidence=0.95),
+        Region(kind=RegionKind.FORMULA, raw_label="formula", bbox=Rect(x0=0.4, y0=0.15, x1=0.5, y1=0.18), page_index=0, confidence=0.9),
+        Region(kind=RegionKind.FORMULA, raw_label="formula", bbox=Rect(x0=0.3, y0=0.4, x1=0.7, y1=0.46), page_index=0, confidence=0.9),
+    ]
 
 
 def png(w=40, h=20):
@@ -133,20 +171,125 @@ def test_factory():
 
 def test_full_model_pipeline(fake_paddleocr):
     s = PaddleSettings()
+    source = FakePageSource()
     run = recognize_formulas(
-        "x.pdf", layout=PaddleLayout(s, renderer=FakeRenderer()),
-        recognizer=PaddleFormulaRecognizer(s), renderer=FakeRenderer(), settings=s, pages=[0],
+        layout=StaticLayout(page_regions()),
+        recognizer=PaddleFormulaRecognizer(s),
+        source=source,
+        settings=s,
+        pages=[0],
     )
     assert len(run.formulas) == 1                       # inline отброшен
     f = run.formulas[0]
     assert f.latex == "x^{2}" and f.raw_latex.startswith("$$")
     assert {h.rule for h in f.hits} == {"strip_math_delimiters", "strip_tag"}
     assert f.issues == [] and f.confidence == 1.0 and f.png.startswith(b"\x89PNG")
+    assert f.number == "1" and f.number_raw == "1"
+    assert source.calls == [(0, s.formula_dpi)]
     dropped = [r for h in run.region_hits[0] if h.rule == "drop_inline_formulas" for r in h.removed]
     assert len(dropped) == 1
 
     run2 = recognize_formulas(
-        "x.pdf", layout=PaddleLayout(s, renderer=FakeRenderer()),
-        recognizer=PaddleFormulaRecognizer(s), renderer=FakeRenderer(), settings=s, pages=[0], include_inline=True,
+        layout=StaticLayout(page_regions()),
+        recognizer=PaddleFormulaRecognizer(s),
+        source=FakePageSource(),
+        settings=s,
+        pages=[0],
+        include_inline=True,
     )
     assert len(run2.formulas) == 2
+
+
+def test_recognizer_result_count_mismatch_is_structured_issue():
+    class ShortRecognizer:
+        name = "short"
+
+        def recognize_batch(self, pngs):
+            return [("x", math.nan)] * max(0, len(pngs) - 1)
+
+    two_display = [
+        Region(kind=RegionKind.FORMULA, raw_label="formula", bbox=Rect(x0=0.3, y0=0.4, x1=0.7, y1=0.46), page_index=0, confidence=0.9),
+        Region(kind=RegionKind.FORMULA, raw_label="formula", bbox=Rect(x0=0.3, y0=0.6, x1=0.7, y1=0.66), page_index=0, confidence=0.9),
+    ]
+    run = recognize_formulas(
+        layout=StaticLayout(two_display),
+        recognizer=ShortRecognizer(),
+        source=FakePageSource(),
+        settings=PaddleSettings(),
+    )
+    assert len(run.formulas) == 2
+    assert any(i.code == "recognizer_result_count_mismatch" for i in run.issues)
+    assert any(i.code == "formula_empty_output" for i in run.issues) is False  # issues кандидатов ещё строки
+    assert any("recognizer_result_count_mismatch" in msg for msg in run.formulas[1].issues)
+
+
+def test_render_failure_is_issue_not_exception():
+    class BrokenSource:
+        capabilities = SourceCapabilities(paged=True, render=True)
+
+        def render_page(self, page_index, dpi):
+            raise RuntimeError("render boom")
+
+    run = recognize_formulas(
+        layout=StaticLayout(page_regions()),
+        recognizer=PaddleFormulaRecognizer(PaddleSettings()),
+        source=BrokenSource(),
+        settings=PaddleSettings(),
+    )
+    assert run.formulas == []
+    assert any(i.code == "formula_render_failed" for i in run.issues)
+
+
+def test_legacy_path_renderer_adapter_still_works(fake_paddleocr):
+    """Совместимый прямой вызов image_model с путём и renderer не сломан (cascade использует source)."""
+    s = PaddleSettings()
+    run = recognize_formulas(
+        "x.pdf",
+        layout=PaddleLayout(s, renderer=FakeRenderer()),
+        recognizer=PaddleFormulaRecognizer(s),
+        renderer=FakeRenderer(),
+        settings=s,
+        pages=[0],
+    )
+    assert len(run.formulas) == 1
+
+
+@pytest.mark.parametrize("actual", [1, 3])
+def test_real_paddle_adapter_rejects_short_and_extra_model_output(actual):
+    class CountMismatchModel:
+        def predict(self, imgs, batch_size=1):
+            return [FakeResult({"rec_formula": "x"}) for _ in range(actual)]
+
+    recognizer = PaddleFormulaRecognizer(PaddleSettings(formula_batch_size=4), model=CountMismatchModel())
+    with pytest.raises(RecognizerResultCountError) as caught:
+        recognizer.recognize_batch([png(), png()])
+
+    assert caught.value.expected == 2
+    assert caught.value.actual == actual
+
+
+def test_real_paddle_count_mismatch_becomes_structured_issue():
+    class ShortModel:
+        def predict(self, imgs, batch_size=1):
+            return [FakeResult({"rec_formula": "only-one"})]
+
+    regions = [
+        Region(kind=RegionKind.FORMULA, raw_label="formula", bbox=Rect(x0=0.3, y0=0.4, x1=0.7, y1=0.46), page_index=0, confidence=0.9),
+        Region(kind=RegionKind.FORMULA, raw_label="formula", bbox=Rect(x0=0.3, y0=0.6, x1=0.7, y1=0.66), page_index=0, confidence=0.9),
+    ]
+    run = recognize_formulas(
+        layout=StaticLayout(regions),
+        recognizer=PaddleFormulaRecognizer(PaddleSettings(), model=ShortModel()),
+        source=FakePageSource(),
+        settings=PaddleSettings(),
+    )
+
+    mismatch = next(issue for issue in run.issues if issue.code == "recognizer_result_count_mismatch")
+    assert mismatch.details["expected"] == 2
+    assert mismatch.details["actual"] == 1
+    assert mismatch.details["chunk_expected"] == 2
+    assert len(run.formulas) == 2
+    assert all(
+        any("recognizer_result_count_mismatch" in issue for issue in formula.issues)
+        for formula in run.formulas
+    )

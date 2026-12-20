@@ -1,14 +1,10 @@
-"""LayoutAdapter поверх готового BookIR: отдаёт регионы, которые reader уже сохранил в `block.raw["region"]`.
-
-Нужен, чтобы `image_model.recognize_formulas` не гонял layout-модель второй раз.
-"""
+"""LayoutAdapter поверх готового BookIR: отдаёт регионы, которые reader уже сохранил в `block.raw["region"]`."""
 from __future__ import annotations
 
 from collections.abc import Iterable
 from pathlib import Path
 
-from book_meta.ir import BookIR
-from book_meta.readers.layout_base import Region
+from book_meta.ir import Block, BookIR, Region
 
 
 class IRLayout:
@@ -16,13 +12,19 @@ class IRLayout:
 
     Нужен, чтобы `image_model.recognize_formulas` не запускал layout-модель второй раз.
     """
+
     name = "ir"
 
-    def __init__(self, ir: BookIR):
-        """Собрать регионы из `block.raw["region"]` один раз при создании."""
-        self._regions = [Region.model_validate(b.raw["region"]) for b in ir.blocks if "region" in b.raw]
+    def __init__(self, ir: BookIR, blocks: Iterable[Block] | None = None):
+        """Собрать регионы выбранных блоков один раз при создании."""
+        selected = ir.blocks if blocks is None else blocks
+        self._regions = [Region.model_validate(b.raw["region"]) for b in selected if "region" in b.raw]
 
-    def regions(self, pdf_path: str | Path, pages: Iterable[int] | None = None) -> list[Region]:
+    def regions(
+        self,
+        source_path: str | Path | None = None,
+        pages: Iterable[int] | None = None,
+    ) -> list[Region]:
         """Вернуть сохранённые регионы, при необходимости только для выбранных страниц."""
         if pages is None:
             return list(self._regions)

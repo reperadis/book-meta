@@ -2,11 +2,7 @@
 
 Layout-модель находит регионы (detection), PyMuPDF достаёт текстовый слой внутри каждого региона.
 Каждый регион становится блоком; сам регион лежит в `block.raw["region"]`, поэтому по IR можно
-повторить любой шаг распознавания, не перечитывая файл (architecture §3.1).
-
-TODO: порядок чтения для многоколоночной вёрстки (сейчас сверху вниз, слева направо);
-      оглавление (закладки), page_labels, шрифты и кегль, векторные группы (BlockKind.VECTOR);
-      повёрнутые страницы.
+повторить любой шаг распознавания, не перечитывая файл (architecture §6).
 """
 from __future__ import annotations
 
@@ -16,9 +12,10 @@ from pathlib import Path
 
 from PIL import Image
 
-from book_meta.ir import Block, BlockKind, BookIR
-from book_meta.models.location import Location, PageAnchor, Rect, zone_of
-from book_meta.readers.layout_base import LayoutAdapter, RegionKind
+from book_meta.ir import Block, BlockKind, BookIR, RegionKind
+from book_meta.models.location import Location, PageAnchor, PageKind, Rect
+from book_meta.readers.base import SourceBase, SourceCapabilities
+from book_meta.readers.layout_base import LayoutAdapter
 from book_meta.utils.pages import parse_page_spec
 from book_meta.utils.render import PageRenderer
 
@@ -44,13 +41,15 @@ def _pymupdf():
     return pymupdf
 
 
-class PdfSource:
-    """`BookSource` для PDF: layout-регионы + текстовый слой -> `BookIR` (architecture §4.1).
+class PdfSource(SourceBase):
+    """`BookSource` для PDF: layout-регионы + текстовый слой -> `BookIR`.
 
-    Layout-модель выполняет detection, PyMuPDF — извлечение текста. Каждый регион становится блоком,
-    а `render` отдаёт его кроп extractor-ам.
+    Layout-модель выполняет detection, PyMuPDF — извлечение текста. `render_page`/`render`
+    отдают страницу/кроп через переданный renderer, `close` закрывает его.
     """
+
     format = "pdf"
+    capabilities = SourceCapabilities(paged=True, render=True, text_layer=True)
 
     def __init__(self, path: str | Path, *, layout: LayoutAdapter, renderer: PageRenderer, pages: str | None = None):
         """`pages` — спецификация из CLI ('5-9', с единицы); None — вся книга."""
@@ -59,7 +58,7 @@ class PdfSource:
         self.renderer = renderer
         self.pages = pages  # спецификация '5-9', с единицы
 
-    def read_ir(self) -> BookIR: # TODO: ИМХО название сильно confusing, но мне щас лень думать над better названием.
+    def read_ir(self) -> BookIR:
         """Стадия read для PDF: регионы layout + текст внутри каждого -> блоки `BookIR`.
 
         Layout вызывается один раз, регион сохраняется в `block.raw["region"]`; для `MATH` текст слоя
@@ -82,8 +81,14 @@ class PdfSource:
                 """Добавить блок в IR: посчитать `order` для вида, зону, прогресс и индекс в списке."""
                 idx = len(blocks)
                 loc = Location(
-                    order=per_kind[kind], block_idx=idx,
-                    page=PageAnchor(page_index=page_index, bbox=bbox, zone=zone_of(bbox) if bbox else None),
+                    order=per_kind[kind],
+                    block_idx=idx,
+                    page=PageAnchor(
+                        page_index=page_index,
+                        page_number=page_index + 1,
+                        kind=PageKind.PHYSICAL,
+                        bbox=bbox,
+                    ),
                     progress=page_index / n_pages if n_pages else None,
                 )
                 per_kind[kind] += 1
@@ -109,18 +114,31 @@ class PdfSource:
             container_meta = {k: [v] for k, v in (doc.metadata or {}).items() if v}
 
         return BookIR(
-            source_path=str(self.path), format="pdf", container_meta=container_meta,
+            source_path=str(self.path),
+            format="pdf",
+            container_meta=container_meta,
             toc=[],  # TODO: закладки PDF -> TocNode
-            blocks=blocks, n_pages=n_pages, page_labels={},
+            blocks=blocks,
+            n_pages=n_pages,
+            page_labels={},
         )
+
+    def render_page(self, page_index: int, dpi: int) -> Image.Image:
+        """Отрендерить страницу PDF через общий renderer прогона."""
+        return self.renderer.render_page(self.path, page_index, dpi)
 
     def render(self, page: int, bbox: Rect, dpi: int) -> Image.Image:
         """Отрендерить страницу целиком и вырезать `bbox` — кроп для моделей распознавания."""
-        img = self.renderer.render_page(self.path, page, dpi)
+        img = self.render_page(page, dpi)
         w, h = img.size
         return img.crop((int(bbox.x0 * w), int(bbox.y0 * h), int(bbox.x1 * w), int(bbox.y1 * h)))
 
     def asset(self, ref: str) -> bytes:
         """Ассет PDF (растровый рисунок, векторная группа) — пока не реализовано."""
-        # TODO
         raise NotImplementedError("PDF: assets (растровые рисунки, векторные группы) - TODO")
+
+    def close(self) -> None:
+        """Закрыть renderer (открытый PDF-документ)."""
+        close = getattr(self.renderer, "close", None)
+        if callable(close):
+            close()

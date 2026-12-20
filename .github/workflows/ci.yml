@@ -1,11 +1,26 @@
 name: CI
 on: [push, pull_request]
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Install project and dev dependencies
+        run: uv sync --extra dev --frozen
+      - name: Run fast test suite
+        run: uv run pytest -q
+      - name: CLI smoke test
+        run: |
+          uv run book-meta --help
+          uv run python -m book_meta --help
+          set +e
+          uv run book-meta /tmp/book-meta-missing.pdf -o /tmp/book-meta-smoke-out
+          code=$?
+          set -e
+          test "$code" -eq 2

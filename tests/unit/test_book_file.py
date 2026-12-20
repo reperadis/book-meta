@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from book_meta.ingest import detect_format, source_info
-from book_meta.models.book_file import BookFile
+from book_meta.models.book_file import BookFile, SourceInfo
 
 
 def test_book_file_describes_valid_pdf(tmp_path):
@@ -90,13 +90,14 @@ def test_book_file_rejects_wrong_explicit_size(tmp_path):
 
 
 def test_source_info_from_book_file(tmp_path):
-    """`source_info` собирает словарь для BookDocument.source."""
+    """`source_info` возвращает типизированный `SourceInfo` для BookDocument.source."""
     path = tmp_path / "book.epub"
     path.write_bytes(b"epub")
 
     info = BookFile(path=path).source_info()
 
-    assert info == {
+    assert isinstance(info, SourceInfo)
+    assert info.model_dump() == {
         "file": "book.epub",
         "sha256": hashlib.sha256(b"epub").hexdigest(),
         "format": "epub",
@@ -110,4 +111,4 @@ def test_ingest_helpers_use_book_file(tmp_path):
     path.write_bytes(b"djvu")
 
     assert detect_format(path) == "djvu"
-    assert source_info(path)["format"] == "djvu"
+    assert source_info(path).format == "djvu"

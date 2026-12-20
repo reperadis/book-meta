@@ -8,23 +8,27 @@ from PIL import Image
 
 from book_meta.ir import BookIR
 from book_meta.models.location import Rect
+from book_meta.readers.base import SourceBase, SourceCapabilities
 
-_MSG = "EPUB пока не реализован" # TODO: Вообще всё вот это
+_MSG = "EPUB пока не реализован"  # TODO: DOM track (P3)
 
 
-class EpubSource:
-    """Заглушка `BookSource` для EPUB (architecture §4.1).
+class EpubSource(SourceBase):
+    """Заглушка `BookSource` для EPUB: DOM/assets capabilities без page renderer."""
 
-    В будущем: DOM -> блоки, MathML/TeX-аннотации в `raw`, assets из zip; `render` для EPUB не нужен.
-    """
     format = "epub"
+    capabilities = SourceCapabilities(dom=True, assets=True, native_mathml=True)
 
     def __init__(self, path: str | Path, **_: Any) -> None:
-        """Запомнить путь; остальные аргументы (`layout`, `renderer`, `pages`) EPUB не использует."""
+        """Запомнить путь; остальные аргументы EPUB не использует."""
         self.path = Path(path)
 
     def read_ir(self) -> BookIR:
         """Прочитать EPUB в `BookIR` — пока не реализовано."""
+        raise NotImplementedError(_MSG)
+
+    def render_page(self, page_index: int, dpi: int) -> Image.Image:
+        """Для reflowable EPUB страниц как в PDF нет; capability render=False."""
         raise NotImplementedError(_MSG)
 
     def render(self, page: int, bbox: Rect, dpi: int) -> Image.Image:

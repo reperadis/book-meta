@@ -1,90 +1,46 @@
-"""Итоговое представление распознанной формулы в ``BookDocument``."""
+"""Итоговое представление распознанной формулы в ``BookDocument`` (domain-model §8)."""
 
 from __future__ import annotations
 
-import re
-import xml.etree.ElementTree as ET
+from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import Field, field_validator
 
-# MathML всегда живёт в этом пространстве имён; корнем формулы должен быть <math>.
-MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML"
-_MATHML_ROOT = f"{{{MATHML_NAMESPACE}}}math"
-
-# Номер может быть числом ("2.3"), буквенным ("A.1") или смешанным ("1.2a").
-_NUMBER = re.compile(r"[0-9A-Za-zА-Яа-я]+(?:[.\-][0-9A-Za-zА-Яа-я]+)*")
+from book_meta.models.diagnostics import RecognitionDiagnostics
+from book_meta.models.element import LocatedElement
+from book_meta.models.mathml import validate_mathml
 
 
-class Formula(BaseModel):
-    """Объект формулы
+class MathMLSource(StrEnum):
+    """Откуда получен MathML формулы."""
 
-    Attributes:
-        title: Название формулы или теоремы, если его удалось определить.
-        page: Номер страницы книги, начиная с 1. У формулы всегда есть страница.
-        mathml: Формула в формате MathML (корневой элемент ``<math>``).
-        number: Номер формулы в книге, например ``"2.3"``; ``None`` для
-            ненумерованных формул.
-    """
+    NATIVE = "native"
+    MATHML_NATIVE = "native"  # совместимый алиас старого FormulaSource
+    TEX_ANNOTATION = "tex_annotation"
+    PDF_TEXT = "pdf_text"
+    IMAGE_MODEL = "image_model"
+    MANUAL = "manual"
 
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    title: str | None = Field(
-        default=None, max_length=500, description="Название формулы или теоремы."
-    )
-    page: int = Field(
-        strict=True, ge=1, description="Номер страницы книги, начиная с 1."
-    )
-    mathml: str = Field(description="Формула в формате MathML.")
-    number: str | None = Field(
-        default=None, description="Номер формулы в книге, например '2.3'."
-    )
+class Formula(LocatedElement):
+    """Полная доменная формула: LocatedElement + MathML + LaTeX + источник MathML."""
 
-    @field_validator("title")
-    @classmethod
-    def __check_title(cls, value: str | None) -> str | None:
-        """Проверить название: ``None`` допустим, пустая строка — нет."""
-        if value is None:
-            return None
-        if value == "":
-            raise ValueError("название формулы не может быть пустым")
-        return value
-
-    @field_validator("page")
-    @classmethod
-    def __check_page(cls, value: int) -> int:
-        """Проверить номер страницы: страницы нумеруются с 1."""
-        if value < 1:
-            raise ValueError("номер страницы должен быть не меньше 1")
-        return value
+    mathml: str
+    latex: str | None = None
+    mathml_source: MathMLSource
+    diagnostics: RecognitionDiagnostics | None = None
 
     @field_validator("mathml")
     @classmethod
-    def __check_mathml(cls, value: str) -> str:
-        """Проверить, что значение является XML-документом MathML с выражением."""
-        if not value:
-            raise ValueError("MathML не может быть пустым")
-        try:
-            root = ET.fromstring(value)
-        except ET.ParseError as exc:
-            raise ValueError(f"некорректный XML: {exc}") from exc
-        if root.tag != _MATHML_ROOT:
-            raise ValueError(
-                "корневой элемент должен быть <math> в пространстве имён "
-                f"{MATHML_NAMESPACE}"
-            )
-        if len(root) == 0:
-            raise ValueError("MathML не содержит выражения")
-        return value
+    def _check_mathml(cls, value: str) -> str:
+        """Проверить, что значение является валидным MathML с непустым выражением."""
+        return validate_mathml(value)
 
-    @field_validator("number")
+    @field_validator("latex")
     @classmethod
-    def __check_number(cls, value: str | None) -> str | None:
-        """Проверить и нормализовать номер формулы, убрав внешние скобки."""
+    def _normalize_latex(cls, value: str | None) -> str | None:
+        """Пустой LaTeX не храним; пробелы по краям убираем."""
         if value is None:
             return None
-        normalized = value.strip().strip("()")
-        if not _NUMBER.fullmatch(normalized):
-            raise ValueError(
-                "номер формулы должен состоять из цифр, букв, точек или дефисов"
-            )
-        return normalized
+        stripped = value.strip()
+        return stripped or None
