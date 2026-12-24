@@ -9,6 +9,7 @@ from book_meta.readers.base import BookSource
 
 
 def extract_all(ir: BookIR, source: BookSource, config: Config) -> Extracted:
+    """Запускает все extractors над `BookIR` и складывает результаты в `Extracted`."""
     return Extracted(
         formulas=cascade.extract(ir, source, config),
         # TODO: figures, tables, bibliography, references

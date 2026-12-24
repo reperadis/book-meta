@@ -10,10 +10,12 @@ from typing import Protocol
 
 from book_meta.utils.paddle_runtime import PaddleSettings
 
-NO_CONFIDENCE = math.nan  # если модель не отдаёт уверенность; итоговую оценку считает heuristics.latex
+NO_CONFIDENCE = math.nan  # если модель не отдаёт уверенность; итоговую оценку считает rules/latex.py
 
 
 class FormulaRecognizer(Protocol):
+    """Интерфейс распознавателя «PNG формулы -> (LaTeX, confidence)»."""
+
     name: str
 
     def recognize(self, png: bytes) -> tuple[str, float]:
@@ -22,19 +24,20 @@ class FormulaRecognizer(Protocol):
 
 
 def recognize_many(recognizer: FormulaRecognizer, pngs: Sequence[bytes]) -> list[tuple[str, float]]:
-    """Пакетное распознавание, если реализация его умеет, иначе по одному."""
+    """Распознаёт пачку кропов: через `recognize_batch`, если он есть, иначе по одному."""
     batch = getattr(recognizer, "recognize_batch", None)
     if batch is not None:
         return list(batch(pngs))
-    return [recognizer.recognize(p) for p in pngs]
+    return [recognizer.recognize(png) for png in pngs]
 
 
 def get_recognizer(name: str = "paddle", settings: PaddleSettings | None = None) -> FormulaRecognizer:
+    """Создаёт распознаватель по имени; сейчас реализован только `paddle`."""
     if name == "paddle":
         from book_meta.extractors.formulas.recognizers.paddle import PaddleFormulaRecognizer  # noqa: PLC0415
 
         return PaddleFormulaRecognizer(settings)
-    if name in {"docling", "pix2tex", "unimernet"}: # TODO: Я думаю нам одного Paddle достаточно будет.
+    if name in {"docling", "pix2tex", "unimernet"}:  # TODO: Я думаю нам одного Paddle достаточно будет.
         raise NotImplementedError(f"TODO: распознаватель {name!r} ещё не реализован")
     if name == "none":
         raise ValueError("formula_recognizer = none: распознавание отключено")

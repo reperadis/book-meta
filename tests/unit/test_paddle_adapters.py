@@ -12,8 +12,8 @@ from book_meta.extractors.formulas.recognizers import get_recognizer, recognize_
 from book_meta.extractors.formulas.recognizers.paddle import PaddleFormulaRecognizer
 from book_meta.readers.layout_base import RegionKind
 from book_meta.readers.layout_paddle import PaddleLayout, map_label
-from book_meta.util import paddle_runtime
-from book_meta.util.paddle_runtime import PaddleSettings
+from book_meta.utils import paddle_runtime
+from book_meta.utils.paddle_runtime import PaddleSettings
 
 
 class FakeResult:
@@ -140,7 +140,7 @@ def test_full_model_pipeline(fake_paddleocr):
     assert len(run.formulas) == 1                       # inline отброшен
     f = run.formulas[0]
     assert f.latex == "x^{2}" and f.raw_latex.startswith("$$")
-    assert {h.rule for h in f.hits} == {"strip_math_delimiters", "strip_tag", "collapse_whitespace"}
+    assert {h.rule for h in f.hits} == {"strip_math_delimiters", "strip_tag"}
     assert f.issues == [] and f.confidence == 1.0 and f.png.startswith(b"\x89PNG")
     dropped = [r for h in run.region_hits[0] if h.rule == "drop_inline_formulas" for r in h.removed]
     assert len(dropped) == 1

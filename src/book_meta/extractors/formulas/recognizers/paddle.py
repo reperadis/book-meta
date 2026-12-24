@@ -22,6 +22,8 @@ MIN_SIDE_PX = 8  # кроп меньше - модель на нём не раб�
 
 
 class PaddleFormulaRecognizer:
+    """Распознаватель формул на PP-FormulaNet; модель загружается лениво при первом вызове."""
+
     name = "paddle"
 
     def __init__(self, settings: PaddleSettings | None = None, model=None):
@@ -30,31 +32,35 @@ class PaddleFormulaRecognizer:
 
     @property
     def model(self):
+        """Лениво создаёт модель `FormulaRecognition` с параметрами из `PaddleSettings`."""
         if self._model is None:
-            s = self.settings
-            kwargs = {**common_kwargs(s), "model_name": s.formula_model}
-            if s.formula_model_dir:
-                kwargs["model_dir"] = str(s.formula_model_dir)
+            settings = self.settings
+            kwargs = {**common_kwargs(settings), "model_name": settings.formula_model}
+            if settings.formula_model_dir:
+                kwargs["model_dir"] = str(settings.formula_model_dir)
             self._model = import_paddleocr().FormulaRecognition(**kwargs)
         return self._model
 
     def recognize(self, png: bytes) -> tuple[str, float]:
+        """Распознаёт один PNG-кроп, делегируя в `recognize_batch`."""
         return self.recognize_batch([png])[0]
 
     def recognize_batch(self, pngs: Sequence[bytes]) -> list[tuple[str, float]]:
-        out: list[tuple[str, float]] = [("", NO_CONFIDENCE)] * len(pngs)
-        todo: list[int] = [] # TODO: Naming a variable `todo` is funny, but impractical
-        for i, p in enumerate(pngs):
-            w, h = Image.open(io.BytesIO(p)).size
-            if min(w, h) >= MIN_SIDE_PX:
-                todo.append(i)
+        """Распознаёт пачку PNG: слишком маленькие кропы пропускает, остальные шлёт чанками."""
+        results: list[tuple[str, float]] = [("", NO_CONFIDENCE)] * len(pngs)
+        valid_indices: list[int] = []
+        for index, png in enumerate(pngs):
+            width, height = Image.open(io.BytesIO(png)).size
+            if min(width, height) >= MIN_SIDE_PX:
+                valid_indices.append(index)
             else:
-                log.warning("crop %dx%d слишком мал, пропущен", w, h)
+                log.warning("crop %dx%d слишком мал, пропущен", width, height)
 
-        bs = max(1, self.settings.formula_batch_size)
-        for start in range(0, len(todo), bs):
-            chunk = todo[start:start + bs]
-            results = self.model.predict([png_to_bgr(pngs[i]) for i in chunk], batch_size=bs)
-            for i, res in zip(chunk, results):
-                out[i] = (str(result_data(res).get("rec_formula", "")), NO_CONFIDENCE)
-        return out
+        batch_size = max(1, self.settings.formula_batch_size)
+        for start in range(0, len(valid_indices), batch_size):
+            chunk = valid_indices[start:start + batch_size]
+            images = [png_to_bgr(pngs[index]) for index in chunk]
+            predictions = self.model.predict(images, batch_size=batch_size)
+            for index, prediction in zip(chunk, predictions):
+                results[index] = (str(result_data(prediction).get("rec_formula", "")), NO_CONFIDENCE)
+        return results

@@ -4,22 +4,34 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-FORMATS = {".pdf": "pdf", ".epub": "epub", ".djvu": "djvu", ".djv": "djvu"}
+FORMATS = {
+    ".pdf": "pdf",
+    ".epub": "epub",
+    ".djvu": "djvu",
+    ".djv": "djvu"
+}
 
 
 def detect_format(path: str | Path) -> str:
+    """Определяет формат книги по расширению файла и возвращает `"pdf"`, `"epub"` или `"djvu"`."""
     # TODO: проверять magic bytes, а не только расширение.
-    ext = Path(path).suffix.lower()
-    if ext not in FORMATS:
-        raise ValueError(f"Неизвестный формат {ext!r}; поддерживаются: {', '.join(sorted(FORMATS))}")
-    return FORMATS[ext]
+    extension = Path(path).suffix.lower()
+    if extension not in FORMATS:
+        supported = ", ".join(sorted(FORMATS))
+        raise ValueError(f"Неизвестный формат {extension!r}; поддерживаются: {supported}")
+    return FORMATS[extension]
 
 
 def source_info(path: str | Path) -> dict:
     """`BookDocument.source`: {"file", "sha256", "format", "size"}."""
-    p = Path(path)
-    h = hashlib.sha256()
-    with p.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return {"file": p.name, "sha256": h.hexdigest(), "format": detect_format(p), "size": p.stat().st_size}
+    book_path = Path(path)
+    digest = hashlib.sha256()
+    with book_path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1 << 20), b""):
+            digest.update(chunk)
+    return {
+        "file": book_path.name,
+        "sha256": digest.hexdigest(),
+        "format": detect_format(book_path),
+        "size": book_path.stat().st_size,
+    }

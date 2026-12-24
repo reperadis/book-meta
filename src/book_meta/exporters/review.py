@@ -7,5 +7,6 @@ from book_meta.models.document import BookDocument
 
 
 def write_review(doc: BookDocument, out_dir: str | Path) -> Path:
+    """TODO: записать `review.md` с формулами `needs_review`, их кропами и проблемами проверок."""
     # TODO
     raise NotImplementedError("TODO: review.md для элементов с needs_review")

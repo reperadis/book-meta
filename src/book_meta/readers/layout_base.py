@@ -40,6 +40,8 @@ TEXT_LIKE = frozenset({
 
 
 class Region(BaseModel):
+    """Прямоугольная область страницы, найденная layout-моделью, с нормированным bbox."""
+
     kind: RegionKind
     raw_label: str                  # метка модели как есть
     bbox: Rect                      # нормированный 0..1, начало - левый верхний угол
@@ -48,4 +50,8 @@ class Region(BaseModel):
 
 
 class LayoutAdapter(Protocol):
-    def regions(self, pdf_path: str | Path, pages: Iterable[int] | None = None) -> list[Region]: ...
+    """Интерфейс источника регионов разметки страниц."""
+
+    def regions(self, pdf_path: str | Path, pages: Iterable[int] | None = None) -> list[Region]:
+        """Возвращает регионы для выбранных страниц (или для всех, если `pages is None`)."""
+        ...

@@ -18,6 +18,7 @@ class ModelDependencyError(RuntimeError):
 
 
 def _default_threads() -> int:
+    """Число CPU-потоков по умолчанию: от 1 до 8, по числу доступных ядер."""
     return max(1, min(os.cpu_count() or 4, 8))
 
 
@@ -39,6 +40,7 @@ class PaddleSettings(BaseModel):
 
 
 def import_paddleocr() -> Any:
+    """Лениво импортирует `paddleocr`, превращая `ImportError` в понятный `ModelDependencyError`."""
     try:
         import paddleocr  # noqa: PLC0415
     except ImportError as e:  # pragma: no cover - зависит от окружения
@@ -61,13 +63,14 @@ def result_data(res: Any) -> dict:
 
 
 def pil_to_bgr(img: Any):
-    """PIL.Image -> numpy BGR (PaddleOCR ожидает BGR)."""
+    """PIL.Image -> numpy-массив BGR (PaddleOCR ожидает BGR, а не RGB)."""
     import numpy as np  # noqa: PLC0415
 
     return np.ascontiguousarray(np.asarray(img.convert("RGB"))[:, :, ::-1])
 
 
 def png_to_bgr(png: bytes):
+    """PNG-байты -> numpy-массив BGR для подачи в модель PaddleOCR."""
     from PIL import Image  # noqa: PLC0415
 
     return pil_to_bgr(Image.open(io.BytesIO(png)))
