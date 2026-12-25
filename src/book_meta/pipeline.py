@@ -17,12 +17,15 @@ from book_meta.utils.render import get_renderer
 
 @dataclass
 class BuildResult:
+    """Результат полного прогона: `BookIR` (для отладки) и итоговый `BookDocument`."""
+
     ir: BookIR
     doc: BookDocument
 
 
 def run(path: Path | str, config: Config) -> BuildResult:
-    t0 = time.perf_counter()
+    """Выполняет полный сценарий open -> read -> extract -> assemble и возвращает IR вместе с документом."""
+    started_at = time.perf_counter()
     info = source_info(path)  # заодно проверяет, что файл есть и формат известен
     renderer = get_renderer(config.renderer)
     layout = get_layout(config.layout, config.paddle, renderer)
@@ -31,11 +34,13 @@ def run(path: Path | str, config: Config) -> BuildResult:
     extracted = extract_all(ir, source, config)
     doc = assemble(ir, extracted, info)
     doc.stats.update(
-        elapsed_s=round(time.perf_counter() - t0, 2),
-        layout_model=config.paddle.layout_model, formula_model=config.paddle.formula_model,
+        elapsed_s=round(time.perf_counter() - started_at, 2),
+        layout_model=config.paddle.layout_model,
+        formula_model=config.paddle.formula_model,
     )
     return BuildResult(ir, doc)
 
 
 def build(path: Path | str, config: Config) -> BookDocument:
+    """Удобная обёртка над `run`, возвращающая только итоговый `BookDocument`."""
     return run(path, config).doc

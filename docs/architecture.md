@@ -55,18 +55,20 @@ file ──open──> BookSource ──read──> BookIR ──extract──> 
 
 ## 4. Stage model
 
+Целевая схема; сейчас реализована ветка формул, остальные extractors — заготовки (см. §7).
+
 ```mermaid
 flowchart LR
     FILE[("PDF / EPUB / DjVu")] --> SRC["BookSource<br/>доступ к конкретному формату"]
     SRC -->|"read_ir()"| IR["BookIR<br/>блоки + оглавление + метаданные"]
     IR --> F["formula extractor"]
-    IR --> T["table extractor"]
-    IR --> G["figure extractor"]
-    IR --> B["bibliography extractor"]
+    IR -. "TODO" .-> T["table extractor"]
+    IR -. "TODO" .-> G["figure extractor"]
+    IR -. "TODO" .-> B["bibliography extractor"]
     F --> ASM["assemble"]
-    T --> ASM
-    G --> ASM
-    B --> ASM
+    T -.-> ASM
+    G -.-> ASM
+    B -.-> ASM
     ASM --> DOC["BookDocument"]
     DOC --> EXP["exporters<br/>json / bibtex / review"]
     SRC -. "render(page, bbox)" .-> F
@@ -86,7 +88,6 @@ flowchart LR
 - **PDF** — `readers/pdf.py`: текстовый слой, layout-регионы, drawings, рендер страницы.
 - **EPUB** — `readers/epub.py`: DOM, MathML/TeX-аннотации, `<img>`/`<svg>`, assets из zip.
 - **DjVu** — `readers/djvu.py`: растровые страницы, скрытый текстовый слой и outline. Это почти PDF без векторной графики и DOM: `read_ir` берёт текст/outline, `render` рендерит страницу, `asset` отдаёт страницу или вложенное изображение. Если текстового слоя нет, это скан: дальше layout/OCR и общий модельный путь.
-
 
 ---
 
@@ -113,6 +114,7 @@ flowchart LR
 | `references` | библиографические ссылки внутри книги | текстовые блоки + layout |
 | `stats`, `warnings` | счётчики прогона, версии моделей, ошибки | pipeline |
 
+Сейчас реально наполняются `formulas` (модельная ветка) и `stats`/`warnings`; `bibliography` содержит только `cite_key`, `toc` пуст, `figures` и `references` ждут своих extractors.
 
 ### 5.2 Откуда берутся издательские данные
 
@@ -141,15 +143,28 @@ class BookSource(Protocol):
 
 
 # readers/__init__.py
-def open_book(path: Path) -> BookSource: ...
+def open_book(
+    path: Path | str,
+    *,
+    layout: LayoutAdapter | None = None,
+    renderer: PageRenderer | None = None,
+    pages: str | None = None,
+) -> BookSource: ...
+
+
+# extractors/run.py
+def extract_all(ir: BookIR, source: BookSource, config: Config) -> Extracted: ...
 
 
 # pipeline.py
-def build(path: Path, config: Config) -> BookDocument:
-    source = open_book(path)
+def run(path: Path | str, config: Config) -> BuildResult:
+    info = source_info(path)
+    source = open_book(path, layout=..., renderer=..., pages=config.pages)
     ir = source.read_ir()
-    extracted = extract_all(ir, source, config)
-    return assemble(ir, extracted)
+    return BuildResult(ir, assemble(ir, extract_all(ir, source, config), info))
+
+def build(path: Path | str, config: Config) -> BookDocument:
+    return run(path, config).doc
 
 
 # extractors/formulas/cascade.py
@@ -157,3 +172,24 @@ def extract(ir: BookIR, source: BookSource, config: Config) -> list[Formula]: ..
 ```
 
 `BookSource` нужен, чтобы `extractors` не зависели от `pdf_path`. Для кропа формулы нужен рендерер страницы; для рисунка EPUB — байты из архива; для DjVu — рендер страницы и скрытый текст; для нумерации — соседние блоки. Передача источника и всего `BookIR` делает эти потребности явными и оставляет PDF, EPUB и DjVu на одном пути извлечения.
+
+---
+
+## 7. Текущее состояние
+
+Реализовано сквозным сценарием PDF (`tests/test_tracer_bullet.py`):
+
+- `ingest.py` — формат по расширению, `source_info` с SHA-256; проверка magic bytes — TODO.
+- `readers/pdf.py` — layout-регионы → блоки `BookIR`, текст регионов и `text_layer` для `MATH`, метаданные PDF.
+- `readers/layout_paddle.py` — `PaddleLayout` на PP-DocLayout с нормированными регионами.
+- `extractors/formulas/image_model.py` — кропы → `PaddleFormulaRecognizer` (PP-FormulaNet) → правила LaTeX → `FormulaCandidate`.
+- `extractors/formulas/cascade.py` — `_to_formula` и сбор формул из `FormulaCandidate`; дешёвые ветки (`from_tex_annotation`, `from_mathml`, `from_pdf_text_layer`) пока заглушки.
+- `rules/` — реестр правил, стартовые правила над регионами и LaTeX.
+- `assemble.py` → `BookDocument`; `exporters/json.py` пишет `book.json` и `ir.json`.
+
+Заглушки и известные ограничения:
+
+- EPUB и DjVu readers, экспорт BibTeX/review, кропы формул в `out/formulas/`, извлечение таблиц/рисунков/библиографии/оглавления.
+- `Block` для `MATH` из PDF несёт `text_layer`, но восстановление LaTeX из него ещё не написано.
+- `ir.py` и `models/document.py` взаимно импортируют друг друга (`Location` и `TocNode`); в перспективе это стоит развязать.
+- `rules/` импортирует `Region` из `readers/layout_base.py`; по плану (`todos.md`, п. 10) его стоит перенести в `ir.py`.

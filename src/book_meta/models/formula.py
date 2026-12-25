@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from enum import StrEnum
 
 from pydantic import BaseModel
@@ -12,7 +14,10 @@ class FormulaSource(StrEnum):
     IMAGE_MODEL = "image_model"            # кроп → LaTeX через модель
     MANUAL = "manual"
 
+
 class Formula(BaseModel):
+    """Распознанная формула: LaTeX, номер, контекст и ссылка на место в книге с provenance."""
+
     id: str                                # "eq_0001"
     kind: str = "display"                  # "display" | "inline"
     latex: str | None = None               # основной формат, без $$ и \tag

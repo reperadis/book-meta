@@ -10,8 +10,18 @@ from book_meta.models.location import Rect
 
 
 class BookSource(Protocol):
+    """Контракт книги одного формата: чтение в `BookIR`, рендер области и доступ к ассетам."""
+
     format: str
 
-    def read_ir(self) -> BookIR: ...
-    def render(self, page: int, bbox: Rect, dpi: int) -> Image.Image: ...  # PDF / DjVu
-    def asset(self, ref: str) -> bytes: ...                                # assets EPUB / DjVu
+    def read_ir(self) -> BookIR:
+        """Читает файл и строит независимое от формата представление `BookIR`."""
+        ...
+
+    def render(self, page: int, bbox: Rect, dpi: int) -> Image.Image:
+        """Рендерит область `bbox` страницы `page` в dpi (нужно PDF и DjVu)."""
+        ...  # PDF / DjVu
+
+    def asset(self, ref: str) -> bytes:
+        """Возвращает байты вложенного ресурса по ссылке (assets EPUB / DjVu)."""
+        ...  # assets EPUB / DjVu

@@ -1,7 +1,7 @@
 """LayoutAdapter на PP-DocLayout (PaddleOCR 3.x), работает на CPU.
 
 Страница растеризуется в `layout_dpi`, модель возвращает регионы с метками, мы переводим их в `Region`
-с нормированным bbox. Эвристики над регионами - в `book_meta.heuristics.regions` (применяются позже).
+с нормированным bbox. Эвристики над регионами - в `book_meta.rules.regions` (применяются позже).
 
 TODO: регионы для EPUB не нужны (там DOM).
 TODO: пропускать страницы без шансов на формулы/рисунки (например, по шрифтам) - параметр `pages` уже есть.
@@ -55,14 +55,18 @@ LABEL_MAP: dict[str, RegionKind] = {
 
 
 def map_label(label: str) -> RegionKind:
+    """Переводит метку PP-DocLayout в наш `RegionKind`; неизвестные метки -> `OTHER`."""
     return LABEL_MAP.get(label, RegionKind.OTHER)
 
 
-def _clamp(v: float) -> float:
-    return min(1.0, max(0.0, v))
+def _clamp(value: float) -> float:
+    """Ограничивает нормированную координату диапазоном 0..1."""
+    return min(1.0, max(0.0, value))
 
 
 class PaddleLayout:
+    """`LayoutAdapter` на модели PP-DocLayout из PaddleOCR 3.x."""
+
     name = "paddle"
 
     def __init__(self, settings: PaddleSettings | None = None, renderer: PageRenderer | None = None, detector=None):
@@ -72,45 +76,60 @@ class PaddleLayout:
 
     @property
     def renderer(self) -> PageRenderer:
+        """Лениво создаёт рендерер страниц при первом обращении."""
         if self._renderer is None:
             self._renderer = get_renderer()
         return self._renderer
 
     @property
     def detector(self):
+        """Лениво загружает модель PP-DocLayout с настройками из `PaddleSettings`."""
         if self._detector is None:
-            s = self.settings
-            kwargs = {**common_kwargs(s), "model_name": s.layout_model}
-            if s.layout_model_dir:
-                kwargs["model_dir"] = str(s.layout_model_dir)
-            if s.layout_threshold is not None:
-                kwargs["threshold"] = s.layout_threshold
+            settings = self.settings
+            kwargs = {**common_kwargs(settings), "model_name": settings.layout_model}
+            if settings.layout_model_dir:
+                kwargs["model_dir"] = str(settings.layout_model_dir)
+            if settings.layout_threshold is not None:
+                kwargs["threshold"] = settings.layout_threshold
             self._detector = import_paddleocr().LayoutDetection(**kwargs)
         return self._detector
 
     def detect_image(self, img: Image.Image, page_index: int) -> list[Region]:
         """Одна страница (уже растеризованная) -> регионы в порядке сверху вниз, слева направо."""
-        w, h = img.size
-        res = self.detector.predict(pil_to_bgr(img), batch_size=1)
-        boxes = result_data(res[0]).get("boxes", []) if res else []
-        out: list[Region] = []
-        for b in boxes:
-            x0, y0, x1, y1 = b["coordinate"]
-            rect = Rect(x0=_clamp(x0 / w), y0=_clamp(y0 / h), x1=_clamp(x1 / w), y1=_clamp(y1 / h))
-            out.append(Region(
-                kind=map_label(b["label"]), raw_label=b["label"], bbox=rect,
-                page_index=page_index, confidence=float(b["score"]),
+        width, height = img.size
+        response = self.detector.predict(pil_to_bgr(img), batch_size=1)
+        boxes = result_data(response[0]).get("boxes", []) if response else []
+        regions: list[Region] = []
+        for box in boxes:
+            x0, y0, x1, y1 = box["coordinate"]
+            rect = Rect(
+                x0=_clamp(x0 / width),
+                y0=_clamp(y0 / height),
+                x1=_clamp(x1 / width),
+                y1=_clamp(y1 / height),
+            )
+            regions.append(Region(
+                kind=map_label(box["label"]),
+                raw_label=box["label"],
+                bbox=rect,
+                page_index=page_index,
+                confidence=float(box["score"]),
             ))
-        out.sort(key=lambda r: (r.bbox.y0, r.bbox.x0))
-        return out
+        regions.sort(key=lambda r: (r.bbox.y0, r.bbox.x0))
+        return regions
 
     def regions(self, pdf_path: str | Path, pages: Iterable[int] | None = None) -> list[Region]:
-        n = self.renderer.page_count(pdf_path)
-        idx = range(n) if pages is None else sorted({p for p in pages if 0 <= p < n})
-        out: list[Region] = []
-        for i in idx:
-            img = self.renderer.render_page(pdf_path, i, self.settings.layout_dpi)
-            found = self.detect_image(img, i)
-            log.info("layout: page %d/%d -> %d regions", i + 1, n, len(found))
-            out.extend(found)
-        return out
+        """Растеризует выбранные страницы через `PageRenderer` и возвращает регионы всех страниц."""
+        page_count = self.renderer.page_count(pdf_path)
+        if pages is None:
+            indices = range(page_count)
+        else:
+            indices = sorted({page for page in pages if 0 <= page < page_count})
+
+        regions: list[Region] = []
+        for page_index in indices:
+            img = self.renderer.render_page(pdf_path, page_index, self.settings.layout_dpi)
+            found = self.detect_image(img, page_index)
+            log.info("layout: page %d/%d -> %d regions", page_index + 1, page_count, len(found))
+            regions.extend(found)
+        return regions

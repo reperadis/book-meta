@@ -8,9 +8,11 @@ from book_meta.models.extracted import Extracted
 
 
 def assemble(ir: BookIR, extracted: Extracted, source_info: dict) -> BookDocument:
+    """Собирает `BookDocument` из `BookIR`, результатов extract и метаданных исходного файла."""
     book_id = source_info["sha256"][:12]
-    n_math = sum(1 for b in ir.blocks if b.kind == BlockKind.MATH)
-    review = [f for f in extracted.formulas if f.prov.needs_review]
+    math_blocks = sum(1 for block in ir.blocks if block.kind == BlockKind.MATH)
+    needs_review = [formula for formula in extracted.formulas if formula.prov.needs_review]
+
     return BookDocument(
         book_id=book_id,
         source=source_info,
@@ -18,8 +20,14 @@ def assemble(ir: BookIR, extracted: Extracted, source_info: dict) -> BookDocumen
         formulas=extracted.formulas,
         toc=ir.toc,                                          # TODO: пока пустое
         stats={
-            "n_pages": ir.n_pages, "blocks": len(ir.blocks), "math_blocks": n_math,
-            "formulas": len(extracted.formulas), "needs_review": len(review),
+            "n_pages": ir.n_pages,
+            "blocks": len(ir.blocks),
+            "math_blocks": math_blocks,
+            "formulas": len(extracted.formulas),
+            "needs_review": len(needs_review),
         },
-        warnings=[f"{f.id}: needs_review (стр. {f.location.page.page_index + 1})" for f in review],
+        warnings=[
+            f"{formula.id}: needs_review (стр. {formula.location.page.page_index + 1})"
+            for formula in needs_review
+        ],
     )

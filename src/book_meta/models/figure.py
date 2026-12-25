@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from enum import StrEnum
 
 from pydantic import BaseModel
@@ -11,6 +13,7 @@ class FigureKind(StrEnum):
     VECTOR = "vector"
     MIXED = "mixed"
 
+
 class FigureAssets(BaseModel):
     original: str | None = None            # исходный растр/SVG как в книге
     svg: str | None = None                 # векторные
@@ -18,7 +21,10 @@ class FigureAssets(BaseModel):
     eps: str | None = None
     preview_png: str                       # превью всегда (для просмотра/ревью)
 
+
 class Figure(BaseModel):
+    """Извлечённый рисунок книги с подписью, ассетами и привязкой к странице/потоку."""
+
     id: str                                # "fig_0001"
     kind: FigureKind
     number: str | None = None              # "2.3" из «Рис. 2.3»

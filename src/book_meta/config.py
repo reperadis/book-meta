@@ -9,6 +9,8 @@ from book_meta.utils.paddle_runtime import PaddleSettings
 
 
 class Config(BaseModel):
+    """Настройки одного прогона сборки `BookDocument`."""
+
     paddle: PaddleSettings = Field(default_factory=PaddleSettings)
     layout: str = "paddle"                 # LayoutAdapter: пока только paddle
     formula_recognizer: str = "paddle"     # см. extractors/formulas/recognizers

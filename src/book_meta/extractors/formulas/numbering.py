@@ -1,17 +1,18 @@
+"""Работа с номером формулы в LaTeX (`\\tag{...}` / `\\tag*{...}`)."""
 import re
-from typing import Tuple, Optional
 
-def extract_tag_from_latex(latex: str) -> Tuple[str, Optional[str]]:
+_TAG = re.compile(r"\\tag\*?\s*\{([^{}]+)\}")
+
+
+def extract_tag_from_latex(latex: str) -> tuple[str, str | None]:
+    """Ищет ``\\tag{...}`` или ``\\tag*{...}`` в строке LaTeX.
+
+    Возвращает кортеж ``(latex_без_тега, номер_или_None)``.
     """
-    Ищет \tag{...} или \tag*{...} в строке LaTeX.
-    Возвращает кортеж: (LaTeX_без_тега, номер_или_None)
-    """
-    # Ищем \tag{2.3} или \tag*{2.3}
-    match = re.search(r'\\tag\*?\s*\{([^{}]+)\}', latex)
-    if match:
-        number = match.group(1).strip()
-        # Удаляем тег из строки
-        latex_clean = re.sub(r'\\tag\*?\s*\{[^{}]+\}', '', latex).strip()
-        return latex_clean, number
-    
-    return latex, None
+    matches = list(_TAG.finditer(latex))
+    if not matches:
+        return latex, None
+
+    number = matches[0].group(1).strip()
+    latex_clean = _TAG.sub("", latex).strip()
+    return latex_clean, number
